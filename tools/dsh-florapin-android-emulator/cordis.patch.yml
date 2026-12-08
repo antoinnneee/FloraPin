@@ -1,0 +1,11 @@
+# FloraPin Android test surface for the local Web profile.
+- insert:
+    - id: florapin-android-emulator
+      name: dsh-florapin-android-emulator
+      config:
+        workspace: 'C:\Users\Antoine\Documents\FloraPin'
+        androidSdk: 'C:\Users\Antoine\AppData\Local\Android\Sdk'
+        avdHome: 'C:\Users\Antoine\.android\avd'
+        avdName: Medium_Phone_API_36.1
+        applicationId: com.florapin.app.debug
+        activity: com.florapin.app.MainActivity

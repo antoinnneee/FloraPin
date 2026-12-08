@@ -4,9 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.IdentityKeyPair
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.IdentificationApi
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.ProposeSpeciesRequest
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,15 +22,11 @@ import kotlinx.coroutines.launch
 /** État de l'écran « Fleurs à identifier » (NODE-134). */
 data class IdentifyUiState(
     val loading: Boolean = true,
-    /** Rechargement via pull-to-refresh (liste déjà visible), distinct du chargement initial. */
     val refreshing: Boolean = false,
     val flowers: List<FlowerDto> = emptyList(),
     val error: String? = null,
-    /** Fleurs pour lesquelles une proposition a été envoyée durant la session. */
     val proposedIds: Set<String> = emptySet(),
-    /** Fleurs dont l'envoi de proposition est en cours. */
     val submittingIds: Set<String> = emptySet(),
-    /** Erreurs d'envoi par fleur. */
     val submitErrors: Map<String, String> = emptyMap(),
 )
 
@@ -36,8 +36,8 @@ data class IdentifyUiState(
  */
 class IdentifyViewModel(
     private val api: IdentificationApi,
-    /** Suivi des demandes vues (badge). Null en test : la remise à 0 est ignorée. */
     private val badgeStore: IdentifyBadgeStore? = null,
+    private val keyPairProvider: () -> IdentityKeyPair? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(IdentifyUiState())
@@ -47,24 +47,19 @@ class IdentifyViewModel(
         load()
     }
 
-    /**
-     * (Re)charge la liste des fleurs à identifier. Avec [isRefresh] = true
-     * (pull-to-refresh, TÂCHE 1.3), la liste courante reste affichée sous
-     * l'indicateur de tirage plutôt que de basculer sur l'écran « Chargement… ».
-     */
     fun load(isRefresh: Boolean = false) {
         _state.update { it.copy(loading = !isRefresh, refreshing = isRefresh, error = null) }
         viewModelScope.launch {
             try {
+                val kp = keyPairProvider()
                 val flowers = api.listToIdentify()
+                    .map { FlowerCryptoMapper.decryptFlower(it, kp) }
                     .sortedByDescending {
                         it.identificationRequestedAt ?: it.createdAt
                     }
                 _state.update {
                     it.copy(loading = false, refreshing = false, flowers = flowers, error = null)
                 }
-                // Ouvrir l'écran « voit » toutes les demandes courantes : le badge
-                // de la galerie revient à 0, même sans avoir proposé d'espèce.
                 badgeStore?.markSeen(flowers.map { it.id }.toSet())
             } catch (e: Exception) {
                 _state.update {
@@ -78,10 +73,8 @@ class IdentifyViewModel(
         }
     }
 
-    /** Rechargement déclenché par le pull-to-refresh (TÂCHE 1.3). */
     fun refresh() = load(isRefresh = true)
 
-    /** Propose une espèce pour la fleur [flowerId]. Ignore les saisies vides. */
     fun propose(flowerId: String, species: String) {
         val trimmed = species.trim()
         if (trimmed.isEmpty()) return
@@ -94,7 +87,17 @@ class IdentifyViewModel(
         }
         viewModelScope.launch {
             try {
-                api.propose(flowerId, ProposeSpeciesRequest(trimmed))
+                val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+                val req = if (contentKey != null) {
+                    ProposeSpeciesRequest(
+                        species = null,
+                        encryptionVersion = 1,
+                        encryptedSpecies = FlowerCryptoMapper.encryptProposal(trimmed, contentKey),
+                    )
+                } else {
+                    ProposeSpeciesRequest(species = trimmed)
+                }
+                api.propose(flowerId, req)
                 _state.update {
                     it.copy(
                         submittingIds = it.submittingIds - flowerId,
@@ -123,6 +126,7 @@ class IdentifyViewModel(
                     return IdentifyViewModel(
                         apis.identification,
                         IdentifyBadgeStore(context.applicationContext),
+                        keyPairProvider = { tokenStore.identityKeyPair() },
                     ) as T
                 }
             }

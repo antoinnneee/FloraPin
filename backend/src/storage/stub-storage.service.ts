@@ -4,14 +4,11 @@ import { PresignedUpload, StorageService, StoredObject } from './storage.service
 
 /**
  * Implémentation de remplacement (placeholder) du stockage objet.
- *
- * Génère des clés réalistes et des URLs factices afin que le module flowers soit
- * fonctionnel et testable. À REMPLACER par l'implémentation MinIO/S3 présignée
- * dans NODE-28.
  */
 @Injectable()
 export class StubStorageService extends StorageService {
   private static readonly EXPIRES_IN = 600;
+  private readonly objects = new Map<string, Buffer>();
 
   buildKey(ownerId: string, extension: string): string {
     return `flowers/${ownerId}/${randomUUID()}.${extension}`;
@@ -30,23 +27,33 @@ export class StubStorageService extends StorageService {
   }
 
   async putObject(
-    _key: string,
-    _body: Buffer,
+    key: string,
+    body: Buffer,
     _contentType: string,
   ): Promise<void> {
-    // Aucun objet réel à stocker (placeholder).
+    this.objects.set(key, Buffer.from(body));
   }
 
   async presignDownload(key: string): Promise<string> {
     return `https://storage.invalid/${key}?download=stub`;
   }
 
-  async delete(_key: string): Promise<void> {
-    // Aucun objet réel à supprimer (placeholder).
+  async getObject(key: string): Promise<Buffer> {
+    const found = this.objects.get(key);
+    if (!found) {
+      throw new Error(`Objet absent en stub : ${key}`);
+    }
+    return Buffer.from(found);
   }
 
+  async delete(key: string): Promise<void> {
+    this.objects.delete(key);
+  }
 
   async list(_prefix = ''): Promise<StoredObject[]> {
-    return [];
+    return [...this.objects.keys()].map((key) => ({
+      key,
+      lastModified: new Date(0),
+    }));
   }
 }

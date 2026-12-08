@@ -61,14 +61,16 @@ export class FlowerPhotosService {
     const photo = await this.requirePhoto(flowerId, photoId);
 
     const hashes = await validateClientImageVariants(input, thumbnailInput);
-    const imageKey = this.storage.buildContentKey(ownerId, hashes.fullSha256, 'webp');
+    const ext = hashes.encrypted ? 'enc' : 'webp';
+    const contentType = hashes.encrypted ? 'application/octet-stream' : 'image/webp';
+    const imageKey = this.storage.buildContentKey(ownerId, hashes.fullSha256, ext);
     const thumbnailKey = this.storage.buildContentKey(
       ownerId,
       hashes.thumbnailSha256,
-      'webp',
+      ext,
     );
-    await this.storage.putObject(imageKey, input, 'image/webp');
-    await this.storage.putObject(thumbnailKey, thumbnailInput, 'image/webp');
+    await this.storage.putObject(imageKey, input, contentType);
+    await this.storage.putObject(thumbnailKey, thumbnailInput, contentType);
 
     // Inclut l'ancienne miniature : sans ça, un ré-upload de photo laissait un
     // thumbnail orphelin (écrasé en base, jamais supprimé de MinIO).

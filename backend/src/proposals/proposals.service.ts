@@ -22,10 +22,18 @@ export interface ProposalResponse {
   /** Nom d'affichage de l'ami qui a proposé (vide si introuvable). */
   proposedByName: string;
   species: string;
+  encryptionVersion: number;
+  encryptedSpecies: string | null;
   status: ProposalStatus;
   /** Horodatage du « Merci 🌸 » du propriétaire (null si non remercié — TÂCHE 4.3). */
   thankedAt: Date | null;
   createdAt: Date;
+}
+
+export interface ProposeSpeciesInput {
+  species?: string;
+  encryptionVersion?: number;
+  encryptedSpecies?: string;
 }
 
 @Injectable()
@@ -45,8 +53,22 @@ export class ProposalsService {
   async propose(
     proposerId: string,
     flowerId: string,
-    species: string,
+    speciesOrDto: string | ProposeSpeciesInput,
   ): Promise<SpeciesProposal> {
+    const dto: ProposeSpeciesInput =
+      typeof speciesOrDto === 'string'
+        ? { species: speciesOrDto, encryptionVersion: 0 }
+        : speciesOrDto;
+    const isE2ee = dto.encryptionVersion === 1;
+    const plainSpecies = (dto.species ?? '').trim();
+    if (isE2ee) {
+      if (!dto.encryptedSpecies?.trim()) {
+        throw new BadRequestException('Proposition chiffrée manquante.');
+      }
+    } else if (plainSpecies.length < 2) {
+      throw new BadRequestException('Nom d’espèce trop court.');
+    }
+
     const flower = await this.flowers.findOne({ where: { id: flowerId } });
     if (!flower) {
       throw new NotFoundException('Fleur introuvable.');
@@ -77,15 +99,17 @@ export class ProposalsService {
       this.proposals.create({
         flowerId,
         proposedBy: proposerId,
-        species,
+        species: isE2ee ? '' : plainSpecies,
+        encryptionVersion: isE2ee ? 1 : 0,
+        encryptedSpecies: isE2ee ? dto.encryptedSpecies! : null,
         status: 'pending',
       }),
     );
-    await this.notifications.create(flower.ownerId, 'species_proposed', {
+    await this.notifications.createSafe(flower.ownerId, 'species_proposed', {
       flowerId,
       proposalId: saved.id,
       byUserId: proposerId,
-      species,
+      ...(isE2ee ? {} : { species: plainSpecies }),
     });
     return saved;
   }
@@ -114,6 +138,8 @@ export class ProposalsService {
       proposedBy: p.proposedBy,
       proposedByName: nameById.get(p.proposedBy) ?? '',
       species: p.species,
+      encryptionVersion: p.encryptionVersion ?? 0,
+      encryptedSpecies: p.encryptedSpecies ?? null,
       status: p.status,
       thankedAt: p.thankedAt ?? null,
       createdAt: p.createdAt,
@@ -148,6 +174,8 @@ export class ProposalsService {
         proposedBy: p.proposedBy,
         proposedByName: nameById.get(p.proposedBy) ?? '',
         species: p.species,
+        encryptionVersion: p.encryptionVersion ?? 0,
+        encryptedSpecies: p.encryptedSpecies ?? null,
         status: p.status,
         thankedAt: p.thankedAt ?? null,
         createdAt: p.createdAt,
@@ -187,6 +215,7 @@ export class ProposalsService {
     ownerId: string,
     flowerId: string,
     proposalId: string,
+    encryptedPayload?: string,
   ): Promise<SpeciesProposal> {
     const flower = await this.ownedFlowerOrThrow(ownerId, flowerId);
     const proposal = await this.proposals.findOne({
@@ -196,14 +225,25 @@ export class ProposalsService {
       throw new NotFoundException('Proposition introuvable.');
     }
 
-    // Normalisation vers le référentiel (NODE-127) : la fleur reçoit species_id
-    // et son texte libre adopte le nom scientifique canonique de la fiche.
-    const resolved = await this.species.resolveOrCreateByName(proposal.species);
-    if (resolved) {
-      flower.species = resolved.scientificName;
-      flower.speciesId = resolved.id;
+    const isE2ee =
+      (flower.encryptionVersion ?? 0) === 1 ||
+      (proposal.encryptionVersion ?? 0) === 1;
+    if (isE2ee) {
+      if (encryptedPayload) {
+        flower.encryptedPayload = encryptedPayload;
+      }
+      flower.species = null;
+      flower.speciesId = null;
     } else {
-      flower.species = proposal.species;
+      // Normalisation vers le référentiel (NODE-127) : la fleur reçoit species_id
+      // et son texte libre adopte le nom scientifique canonique de la fiche.
+      const resolved = await this.species.resolveOrCreateByName(proposal.species);
+      if (resolved) {
+        flower.species = resolved.scientificName;
+        flower.speciesId = resolved.id;
+      } else {
+        flower.species = proposal.species;
+      }
     }
     // L'identification est trouvée : la demande collaborative est close (NODE-133).
     flower.needsIdentification = false;
@@ -212,9 +252,9 @@ export class ProposalsService {
     proposal.status = 'accepted';
     const saved = await this.proposals.save(proposal);
 
-    await this.notifications.create(proposal.proposedBy, 'species_confirmed', {
+    await this.notifications.createSafe(proposal.proposedBy, 'species_confirmed', {
       flowerId,
-      species: proposal.species,
+      ...(isE2ee ? {} : { species: proposal.species }),
       // Émetteur = le propriétaire qui confirme (« Marie a confirmé Coquelicot ») :
       // le nom d'affichage est résolu à l'envoi côté push (TÂCHE 2.1).
       byUserId: ownerId,
@@ -246,9 +286,10 @@ export class ProposalsService {
     proposal.thankedAt = new Date();
     const saved = await this.proposals.save(proposal);
 
-    await this.notifications.create(proposal.proposedBy, 'species_thanked', {
+    const isE2ee = (proposal.encryptionVersion ?? 0) === 1;
+    await this.notifications.createSafe(proposal.proposedBy, 'species_thanked', {
       flowerId,
-      species: proposal.species,
+      ...(isE2ee ? {} : { species: proposal.species }),
       // Émetteur = le propriétaire qui remercie (« Marie vous remercie ») :
       // le nom d'affichage est résolu à l'envoi côté push (TÂCHE 2.1).
       byUserId: ownerId,

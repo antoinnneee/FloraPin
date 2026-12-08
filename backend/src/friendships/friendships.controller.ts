@@ -29,6 +29,11 @@ export class FriendshipsController {
     return this.friendships.list(user.userId);
   }
 
+  @Get('blocked')
+  listBlocked(@CurrentUser() user: AuthenticatedUser) {
+    return this.friendships.listBlocked(user.userId);
+  }
+
   @Post()
   request(
     @CurrentUser() user: AuthenticatedUser,
@@ -37,17 +42,30 @@ export class FriendshipsController {
     return this.friendships.requestByEmail(user.userId, dto.email);
   }
 
-  /**
-   * Ajout d'ami par QR code (TÂCHE 4.5) : le corps porte l'id (UUID) scanné.
-   * Contrairement à l'ajout par email, l'acceptation croisée est automatique
-   * quand chacun scanne l'autre (consentement mutuel).
-   */
   @Post('by-id')
   requestById(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: AddFriendByIdDto,
   ) {
     return this.friendships.requestById(user.userId, dto.userId);
+  }
+
+  @Post('block/:userId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async block(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) targetUserId: string,
+  ): Promise<void> {
+    await this.friendships.block(user.userId, targetUserId);
+  }
+
+  @Delete('block/:userId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async unblock(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) targetUserId: string,
+  ): Promise<void> {
+    await this.friendships.unblock(user.userId, targetUserId);
   }
 
   @Post(':id/accept')

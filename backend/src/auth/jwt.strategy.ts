@@ -36,8 +36,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    */
   async validate(payload: AccessTokenPayload): Promise<AuthenticatedUser> {
     const user = await this.users.findById(payload.sub);
-    if (!user) {
-      throw new UnauthorizedException('Compte introuvable.');
+    if (!user || user.suspendedAt) {
+      throw new UnauthorizedException('Compte introuvable ou suspendu.');
     }
     return { userId: user.id, email: user.email };
   }

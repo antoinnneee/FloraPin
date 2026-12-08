@@ -1,6 +1,11 @@
 ﻿package com.florapin.app.feed
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,24 +15,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.material3.Card
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,9 +66,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
@@ -71,19 +75,16 @@ import com.florapin.app.data.imageModel
 import com.florapin.app.detail.CommentsBottomSheet
 import com.florapin.app.geo.PlaceNameResolver
 import com.florapin.app.likes.LikeButton
-import com.florapin.app.notifications.NotificationBell
+import com.florapin.app.moderation.ReportDialog
 import com.florapin.app.network.dto.fullPhotoUrls
 import com.florapin.app.network.dto.previewPhotoUrls
+import com.florapin.app.notifications.NotificationBell
 import com.florapin.app.ui.components.EmptyState
-import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.ui.components.NetworkErrorState
 import com.florapin.app.ui.components.PhotoCarousel
+import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.ui.layout.topBarHeight
 
-/**
- * Feed des fleurs partagées avec moi (NODE-72) : photo (URL présignée via Coil),
- * espèce, ami partageur, et coordonnées si le partage inclut le GPS.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SharedFeedScreen(
@@ -98,8 +99,9 @@ fun SharedFeedScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    // Fleur dont le fil de commentaires est ouvert (en bottom sheet), ou null.
     var commentsFor by remember { mutableStateOf<String?>(null) }
+    var reportTarget by remember { mutableStateOf<SharedFlowerItem?>(null) }
+    var blockTarget by remember { mutableStateOf<SharedFlowerItem?>(null) }
 
     commentsFor?.let { flowerId ->
         CommentsBottomSheet(
@@ -108,6 +110,46 @@ fun SharedFeedScreen(
             onDismiss = {
                 commentsFor = null
                 viewModel.refresh()
+            },
+        )
+    }
+
+    reportTarget?.let { target ->
+        ReportDialog(
+            targetType = "flower",
+            targetLabel = "cette publication",
+            targetUserId = target.flower.ownerId,
+            flowerId = target.flower.id,
+            onDismiss = { reportTarget = null },
+            onReported = { alsoBlocked ->
+                reportTarget = null
+                if (alsoBlocked) {
+                    viewModel.removeOwnerLocally(target.flower.ownerId)
+                } else {
+                    viewModel.removeFlowerLocally(target.flower.id)
+                }
+            },
+        )
+    }
+
+    blockTarget?.let { target ->
+        val name = target.ownerName?.ifBlank { "cet utilisateur" } ?: "cet utilisateur"
+        AlertDialog(
+            onDismissRequest = { blockTarget = null },
+            title = { Text("Bloquer $name ?") },
+            text = {
+                Text("Vous ne verrez plus ses publications ni ses commentaires, et vos partages mutuels seront révoqués.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        blockTarget = null
+                        viewModel.blockUser(target.flower.ownerId)
+                    },
+                ) { Text("Bloquer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { blockTarget = null }) { Text("Annuler") }
             },
         )
     }
@@ -148,8 +190,6 @@ fun SharedFeedScreen(
             )
         },
     ) { innerPadding ->
-        // Tirer vers le bas recharge la première page du feed (TÂCHE 1.3). En mode
-        // « Ma sélection » (favoris locaux), le tirage n'a rien à recharger.
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = { if (!state.showSelectionOnly) viewModel.refresh() },
@@ -157,18 +197,12 @@ fun SharedFeedScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Écran vide du feed uniquement hors mode sélection (la sélection a son
-            // propre message quand elle est vide).
             if (!state.showSelectionOnly && !state.loading && state.items.isEmpty()) {
-                // Enveloppé dans une LazyColumn pleine zone pour que le tirage
-                // reste déclenchable même sans liste à faire défiler.
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     item {
                         Box(modifier = Modifier.fillParentMaxSize()) {
                             val error = state.error
                             if (error != null) {
-                                // Erreur réseau humaine (TÂCHE 6.16) : distingue
-                                // hors-ligne / serveur injoignable + bouton « Réessayer ».
                                 NetworkErrorState(
                                     info = error,
                                     onRetry = { viewModel.load() },
@@ -186,19 +220,12 @@ fun SharedFeedScreen(
             }
 
             val listState = rememberLazyStaggeredGridState()
-            // Regroupement en lot (TÂCHE 3.6) : dérivé de la liste plate à chaque
-            // changement. Un lot coupé entre deux pages se recompose ici dès que la
-            // page suivante est fusionnée (fusion par clé de lot, pas par position).
             val rows = remember(state.items) { groupFeed(state.items) }
-            // Séparateur « nouveautés » (TÂCHE 3.2) traduit en index de LIGNE.
             val separatorRow = remember(rows, state.newSeparatorIndex) {
                 separatorRowIndex(state.items, rows, state.newSeparatorIndex)
             }
-            // Lots dépliés (par clé) : l'utilisateur a tapé la carte-lot pour l'ouvrir.
             val expandedBatches = remember { mutableStateListOf<String>() }
 
-            // Déclenche le chargement de la page suivante quand on approche du bas
-            // (pagination keyset, TÂCHE 1.2). La garde loadMore() évite les doublons.
             val shouldLoadMore by remember {
                 derivedStateOf {
                     val info = listState.layoutInfo
@@ -206,15 +233,10 @@ fun SharedFeedScreen(
                     info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
                 }
             }
-            // Pagination réservée au feed (jamais en mode sélection : liste locale).
             LaunchedEffect(shouldLoadMore, state.items.size, state.showSelectionOnly) {
                 if (shouldLoadMore && !state.showSelectionOnly) viewModel.loadMore()
             }
 
-            // Feed en 2 colonnes (TÂCHE 3.12) : grille décalée pour un rendu type
-            // mosaïque (hauteurs de cartes variables). Les éléments transversaux
-            // (barre de filtres, cartes-lot 3.6, séparateurs 3.2, indicateur de
-            // pagination, sélection) restent en pleine largeur via FullLine.
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(2),
                 state = listState,
@@ -237,9 +259,6 @@ fun SharedFeedScreen(
                         savedCount = state.saved.size,
                     )
                 }
-                // Mode « Ma sélection » (TÂCHE 3.11) : favoris locaux (snapshots
-                // autonomes), affichables hors-ligne / partage révoqué. Cartes en
-                // pleine largeur (mise en page horizontale miniature + texte).
                 if (state.showSelectionOnly) {
                     if (state.saved.isEmpty()) {
                         item(key = "selection-empty", span = StaggeredGridItemSpan.FullLine) {
@@ -263,12 +282,7 @@ fun SharedFeedScreen(
                     }
                     return@LazyVerticalStaggeredGrid
                 }
-                // Chaque ligne du feed regroupé (TÂCHE 3.6) devient un élément de la
-                // grille : les fleurs seules occupent une colonne (mosaïque), les
-                // cartes-lot et le séparateur « nouveautés » (TÂCHE 3.2) toute la ligne.
                 rows.forEachIndexed { index, row ->
-                    // Séparateur « Nouveau depuis votre dernière visite » juste avant
-                    // la première ligne déjà vue (TÂCHE 3.2), en pleine largeur.
                     if (index == separatorRow) {
                         item(key = "new-separator", span = StaggeredGridItemSpan.FullLine) {
                             NewSinceLastVisitSeparator()
@@ -284,11 +298,10 @@ fun SharedFeedScreen(
                                 onReact = { code -> viewModel.react(row.item.flower.id, code) },
                                 onComment = { commentsFor = row.item.flower.id },
                                 onOpenProfile = { onOpenProfile(row.item.flower.ownerId) },
+                                onReport = { reportTarget = row.item },
+                                onBlockOwner = { blockTarget = row.item },
                             )
                         }
-                        // Carte-lot « Marie a partagé N fleurs » (TÂCHE 3.6) : le tap
-                        // déplie les fleurs du lot juste en dessous, sans quitter le feed.
-                        // Pleine largeur pour rester lisible avec ses miniatures.
                         is FeedRow.Batch -> item(key = row.key, span = StaggeredGridItemSpan.FullLine) {
                             val expanded = row.key in expandedBatches
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -310,6 +323,8 @@ fun SharedFeedScreen(
                                             onReact = { code -> viewModel.react(batchItem.flower.id, code) },
                                             onComment = { commentsFor = batchItem.flower.id },
                                             onOpenProfile = { onOpenProfile(batchItem.flower.ownerId) },
+                                            onReport = { reportTarget = batchItem },
+                                            onBlockOwner = { blockTarget = batchItem },
                                         )
                                     }
                                 }
@@ -334,7 +349,6 @@ fun SharedFeedScreen(
     }
 }
 
-/** Action de l'en-tête, alignée visuellement sur les utilitaires de l'accueil. */
 @Composable
 internal fun SharedHeaderAction(
     icon: Int,
@@ -370,7 +384,6 @@ internal fun SharedHeaderAction(
     }
 }
 
-/** Surface de 48 dp identique aux boutons de l'en-tête de l'accueil. */
 @Composable
 private fun Modifier.sharedHeaderUtilitySurface(): Modifier {
     val shape = RoundedCornerShape(14.dp)
@@ -382,7 +395,6 @@ private fun Modifier.sharedHeaderUtilitySurface(): Modifier {
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
 }
 
-/** Sélecteur d'ordre du feed (récentes / meilleures photos, NODE-140). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SortBar(selected: FeedSort, onSelect: (FeedSort) -> Unit) {
@@ -407,11 +419,6 @@ private fun SortBar(selected: FeedSort, onSelect: (FeedSort) -> Unit) {
     }
 }
 
-/**
- * Barre de filtres du feed (TÂCHE 3.11) : l'ordre (récentes / meilleures) quand on
- * parcourt le flux, plus une puce « Ma sélection » qui bascule vers les favoris
- * locaux. En mode sélection, l'ordre du flux n'a plus de sens : on masque ses puces.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FeedFilterBar(
@@ -447,10 +454,6 @@ private fun FeedFilterBar(
     }
 }
 
-/**
- * Bouton d'enregistrement dans « Ma sélection » (TÂCHE 3.11), calqué sur
- * [LikeButton] : une étoile cliquable de taille stable. Favori PRIVÉ et LOCAL.
- */
 @Composable
 private fun SaveButton(
     saved: Boolean,
@@ -492,11 +495,6 @@ private fun SaveButton(
     }
 }
 
-/**
- * Carte d'un favori local (« Ma sélection », TÂCHE 3.11) : snapshot autonome
- * affiché depuis Room (miniature en cache, espèce, ami), donc visible hors-ligne
- * et même si le partage d'origine a été révoqué. Le ⭐ retire de la sélection.
- */
 @Composable
 private fun SavedFlowerCard(
     saved: SavedFlowerEntity,
@@ -540,10 +538,6 @@ private fun SavedFlowerCard(
     }
 }
 
-/**
- * Séparateur « Nouveau depuis votre dernière visite » (TÂCHE 3.2) : un libellé
- * discret encadré de deux filets, inséré avant la première fleur déjà vue.
- */
 @Composable
 private fun NewSinceLastVisitSeparator() {
     Row(
@@ -561,10 +555,6 @@ private fun NewSinceLastVisitSeparator() {
     }
 }
 
-/**
- * Carte-lot repliée (TÂCHE 3.6) : « Marie a partagé N fleurs » avec un aperçu de
- * quelques miniatures. Un tap déplie (ou replie) les fleurs du lot juste en dessous.
- */
 @Composable
 private fun BatchHeaderCard(
     row: FeedRow.Batch,
@@ -583,7 +573,6 @@ private fun BatchHeaderCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Aperçu : jusqu'à 3 miniatures des premières fleurs du lot.
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.items.take(3).forEach { item ->
                     AsyncImage(
@@ -628,13 +617,15 @@ internal fun SharedFlowerCard(
     onReact: (String) -> Unit,
     onComment: () -> Unit,
     onOpenProfile: () -> Unit = {},
+    onReport: () -> Unit = {},
+    onBlockOwner: () -> Unit = {},
 ) {
     val flower = item.flower
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column {
             Box {
-                // Carrousel de toutes les photos de la fleur (preview léger), avec
-                // visionneuse plein écran + zoom au clic. Repli sur la couverture seule.
                 PhotoCarousel(
                     previewModels = flower.previewPhotoUrls(),
                     fullModels = flower.fullPhotoUrls(),
@@ -644,8 +635,6 @@ internal fun SharedFlowerCard(
                         .aspectRatio(1f),
                 )
                 flower.species?.takeIf { it.isNotBlank() }?.let { species ->
-                    // Même traitement que sur l'accueil : le nom est posé en bas
-                    // de la photo sur un dégradé qui garantit sa lisibilité.
                     Text(
                         text = species,
                         style = MaterialTheme.typography.bodyLarge,
@@ -671,8 +660,6 @@ internal fun SharedFlowerCard(
                             ),
                     )
                 }
-                // Les deux actions utilisent la même cible tactile et une surface
-                // translucide discrète, à l'écart du nom de la plante.
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -703,18 +690,53 @@ internal fun SharedFlowerCard(
                 ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                item.ownerName?.let {
-                    // Le nom seul, aligné à droite, reste un accès au profil.
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .clickable(onClick = onOpenProfile),
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        item.ownerName?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable(onClick = onOpenProfile),
+                            )
+                        }
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = "Signaler ou bloquer",
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Signaler cette publication") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onReport()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bloquer cet utilisateur", color = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onBlockOwner()
+                                },
+                            )
+                        }
+                    }
                 }
                 val lat = flower.latitude
                 val lng = flower.longitude

@@ -17,6 +17,76 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Ajouté
+- **Chiffrement de bout en bout (`encryptionVersion = 1`) et coffre de clés.**
+  - Backend : tables `user_keys`, `flower_keys`, colonnes chiffrées sur
+    `flowers`, `flower_comments` et `species_proposals` (`backend/db/schema.sql`),
+    module `backend/src/crypto/` (`GET/PUT /crypto/vault`, `PATCH /crypto/vault/password`,
+    `POST /crypto/public-keys`, `POST /crypto/flower-keys`, `GET /crypto/pending-key-grants`),
+    stockage `.enc` des blobs média et rétrocompatibilité complète avec
+    `encryptionVersion = 0`.
+  - Partagé pur Kotlin (`:app` & `:desktop`) : `CryptoEngine` (AES-256-GCM `FPE1`,
+    ECIES P-256 + HKDF-SHA256, PBKDF2 200k et code de récupération Crockford
+    `FP-...`), `MediaKeyRegistry`, `FlowerCryptoMapper`, `VaultSessionHelper` et
+    `KeyDistributionEngine`.
+  - Android (`FloraDatabase` v19 via `MIGRATION_18_19`, Coil `E2eeMediaInterceptor`,
+    `ImageCacher`, `FloraMessagingService`, `SyncEngine`, `AlbumSyncEngine`,
+    `CommentsViewModel`, `IdentifyViewModel`, `ReceivedProposals`, `RecoveryKeyScreens`)
+    et compagnon Windows (`AppModel`, `ImageStore`, `LoginScreen`, passage en
+    version `1.1.0` via `FloraPin-1.1.0-windows.zip` et manifeste `landing/src/windows-release.json`).
+- **Modération UGC, blocage bilatéral et Conditions d'utilisation (`/cgu`).**
+  - Blocage d'utilisateur (`POST/DELETE /friendships/block/:userId`,
+    `GET /friendships/blocked`) bloquant demandes d'amis, commentaires,
+    invitations de groupe et purgeant partages et `flower_keys` dans les deux sens.
+  - Signalement in-app (`POST /api/v1/reports`, `ReportDialog`) avec divulgation
+    volontaire de la clé unique de la publication signalée pour vérification dans
+    l'administration (`GET/POST /admin/reports`), puis suppression de la clé
+    divulguée à la résolution (`dismiss`, `delete_content`, `suspend_user`).
+  - Page `landing/src/pages/cgu.astro` (`/cgu`) + acceptation explicite des
+    CGU et de la politique de confidentialité requise à l'inscription (`RegisterScreen`).
+- **Réinitialisation manuelle de mot de passe depuis la console d'administration.**
+  Nouvel endpoint protégé `POST /api/v1/admin/password-resets` et panneau dédié
+  dans le dashboard de supervision (`backend/src/admin/dashboard.html.ts`,
+  `backend/src/auth/auth.service.ts`) générant un code à usage unique valable
+  48 h (invalidation des anciens jetons) avec copie rapide du code, du lien et
+  d'un modèle de réponse email.
+- **L’environnement Web de test peut piloter l’émulateur Android FloraPin.** Un
+  bundle Cordis local fournit un panneau latéral avec aperçu tactile de l’écran,
+  démarrage et arrêt de l’AVD `Medium_Phone_API_36.1`, build debug,
+  installation/relance de l’application, consultation des sorties en fin
+  d’opération et outil de capture joint directement aux conversations du
+  Harness. La configuration des chemins SDK/AVD/projet est modifiable dans le
+  panneau et persistée dans les réglages du Harness ; le panneau reste fermé
+  après un rechargement jusqu’à son ouverture explicite et suit les thèmes clair
+  et sombre du Harness (`tools/dsh-florapin-android-emulator/`).
+
+### Modifié
+- **Parcours « Mot de passe oublié » par demande email + saisie de code.**
+  `ForgotPasswordScreen` propose désormais d'envoyer une demande préremplie par
+  email vers `contact@florapin.pattounecorp.ovh` (avec copie de l'adresse) puis
+  d'accéder directement à `ResetPasswordScreen` pour coller le code reçu ;
+  défilement et gestion clavier (`imePadding`) ajoutés sur les deux écrans.
+- **Profil photo haute qualité officialisé pour la V1 publique.**
+  `PREMIUM_FOR_ALL_BETA` est renommé en `PREMIUM_FOR_ALL_V1` (`app/build.gradle.kts`,
+  `ImageQualityPolicy.kt`), et le bandeau temporaire « Vérifier mon email
+  (bientôt) » / avertissement « Email non vérifié » est masqué dans
+  `ProfileScreen` tant que l'envoi SMTP automatique n'est pas activé.
+- **Sécurité mail & auth backend.** `StubMailSender` ne journalise plus le corps
+  ni les jetons en production ; `SMTP_PORT` est converti en nombre dans
+  `MailModule` ; `@Throttle` (10 req/min) ajouté sur `POST /auth/reset-password`
+  et `POST /auth/email/verify`.
+
+### Supprimé
+- **Galerie globale d'images retirée de l'administration.** Suppression de
+  `GET /api/v1/admin/images` et de l'inventaire photo global dans
+  `dashboard.html.ts` au profit des signalements vérifiés par divulgation
+  volontaire ; masquage des noms d'espèces chiffrées dans `overview`.
+- **Intégration Pl@ntNet retirée.** Suppression complète du module backend
+  `backend/src/identification/` (`POST /flowers/:id/identify`), des variables
+  `PLANTNET_*` (`deploy/docker-compose.yml`, `.env.example`) et des mentions
+  dans la documentation ; l'identification reste exclusivement collaborative
+  entre amis.
+
 ## [1.25.0] — 2026-07-28
 
 ### Ajouté

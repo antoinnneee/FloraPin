@@ -1,6 +1,7 @@
 package com.florapin.app.network.api
 
 import com.florapin.app.network.dto.AddFriendByIdRequest
+import com.florapin.app.network.dto.BlockedUserDto
 import com.florapin.app.network.dto.CreateFriendshipRequest
 import com.florapin.app.network.dto.FriendProfileDto
 import com.florapin.app.network.dto.FriendshipDto
@@ -31,4 +32,13 @@ interface FriendshipsApi {
     /** Profil public limité d'un ami (TÂCHE 5.7) : `id` = UUID de l'ami. */
     @GET("users/{id}/profile")
     suspend fun profile(@Path("id") id: String): FriendProfileDto
+
+    @GET("friendships/blocked")
+    suspend fun listBlocked(): List<BlockedUserDto>
+
+    @POST("friendships/block/{userId}")
+    suspend fun block(@Path("userId") userId: String): Response<Unit>
+
+    @DELETE("friendships/block/{userId}")
+    suspend fun unblock(@Path("userId") userId: String): Response<Unit>
 }

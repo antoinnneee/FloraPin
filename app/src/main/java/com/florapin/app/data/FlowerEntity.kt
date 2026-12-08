@@ -109,6 +109,15 @@ data class FlowerEntity(
      * Elle ne fait pas partie de la collection personnelle ni de ses agrégats.
      */
     val sharedAlbumCopy: Boolean = false,
+
+    /** Version de chiffrement E2EE (0 = clair historique, 1 = AES-256-GCM). */
+    val encryptionVersion: Int = 0,
+
+    /** Clé AES-256 du contenu (médias, notes, espèce, commentaires) en Base64. */
+    val contentKeyB64: String? = null,
+
+    /** Clé AES-256 distincte du GPS en Base64 (null si pas de GPS ou partage sans GPS). */
+    val gpsKeyB64: String? = null,
 )
 
 /** État de synchronisation d'une fleur locale. */

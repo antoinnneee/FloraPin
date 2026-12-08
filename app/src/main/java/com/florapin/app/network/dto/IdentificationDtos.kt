@@ -7,7 +7,14 @@ import com.squareup.moshi.JsonClass
 /** Corps de POST flowers/{id}/proposals : une proposition d'espèce. */
 @JsonClass(generateAdapter = true)
 data class ProposeSpeciesRequest(
-    val species: String,
+    val species: String? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedSpecies: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AcceptProposalRequest(
+    val encryptedPayload: String? = null,
 )
 
 /** Proposition d'espèce renvoyée par l'API (NODE-31/134). */
@@ -23,6 +30,8 @@ data class SpeciesProposalDto(
     /** Horodatage du « Merci 🌸 » du propriétaire (null si non remercié — TÂCHE 4.3). */
     val thankedAt: String? = null,
     val createdAt: String,
+    val encryptionVersion: Int = 0,
+    val encryptedSpecies: String? = null,
 )
 
 /** Statistiques collaboratives de l'utilisateur (page de profil). */

@@ -23,6 +23,11 @@ data class PushItem(
     val feedIncludeGps: Boolean? = null,
     val species: String? = null,
     val tags: List<String>? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedPayload: String? = null,
+    val encryptedGps: String? = null,
+    val wrappedContentKey: String? = null,
+    val wrappedGpsKey: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

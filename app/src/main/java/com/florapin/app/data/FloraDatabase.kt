@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedFlowerEntity::class,
         BadgeEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -326,6 +326,20 @@ abstract class FloraDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v18 → v19 : métadonnées E2EE par fleur (version + clés symétriques locales).
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE flowers ADD COLUMN encryptionVersion INTEGER " +
+                        "NOT NULL DEFAULT 0",
+                )
+                db.execSQL("ALTER TABLE flowers ADD COLUMN contentKeyB64 TEXT")
+                db.execSQL("ALTER TABLE flowers ADD COLUMN gpsKeyB64 TEXT")
+            }
+        }
+
         @Volatile
         private var instance: FloraDatabase? = null
 
@@ -358,6 +372,7 @@ abstract class FloraDatabase : RoomDatabase() {
                 MIGRATION_15_16,
                 MIGRATION_16_17,
                 MIGRATION_17_18,
+                MIGRATION_18_19,
             ).build()
     }
 }

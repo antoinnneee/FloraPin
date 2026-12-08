@@ -29,7 +29,7 @@ import { StubMailSender } from './stub-mail.sender';
         }
 
         const host = config.get<string>('SMTP_HOST');
-        const port = config.get<number>('SMTP_PORT', 587);
+        const port = Number(config.get<string>('SMTP_PORT', '587'));
         const user = config.get<string>('SMTP_USER');
         const pass = config.get<string>('SMTP_PASS');
 

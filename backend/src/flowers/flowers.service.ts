@@ -2,9 +2,12 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { CryptoService } from '../crypto/crypto.service';
+import { FlowerKey } from '../crypto/flower-key.entity';
 import {
   DEFAULT_REACTION,
   FlowerLike,
@@ -71,6 +74,12 @@ export interface FlowerResponse {
   shareId: string | null;
   /** Date du partage ciblé (`share.createdAt`), ou null hors partage (TÂCHE 3.6). */
   sharedAt: Date | null;
+  /** E2EE v1 : 0 = clair, 1 = chiffré côté client. */
+  encryptionVersion: number;
+  encryptedPayload: string | null;
+  encryptedGps: string | null;
+  wrappedContentKey: string | null;
+  wrappedGpsKey: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -93,6 +102,7 @@ export class FlowersService {
     private readonly comments: Repository<FlowerComment>,
     private readonly storage: StorageService,
     private readonly species: SpeciesService,
+    @Optional() private readonly crypto?: CryptoService,
   ) {}
 
   /**
@@ -147,28 +157,41 @@ export class FlowersService {
       }
     }
 
-    const imageKey = this.storage.buildKey(ownerId, 'jpg');
+    const isE2ee = dto.encryptionVersion === 1;
+    const imageKey = this.storage.buildKey(ownerId, isE2ee ? 'enc' : 'jpg');
     const entity = this.flowers.create({
       ownerId,
       clientId: clientId ?? null,
       imageKey,
       location:
-        hasLat && hasLng
+        !isE2ee && hasLat && hasLng
           ? { type: 'Point', coordinates: [dto.longitude!, dto.latitude!] }
           : null,
-      accuracyM: dto.accuracyM ?? null,
+      accuracyM: !isE2ee ? (dto.accuracyM ?? null) : null,
       takenAt: new Date(dto.takenAt),
-      notes: dto.notes ?? '',
+      notes: isE2ee ? '' : (dto.notes ?? ''),
       visibility: dto.visibility ?? 'private',
       feedIncludeGps: dto.feedIncludeGps ?? true,
-      species: dto.species ?? null,
+      species: isE2ee ? null : (dto.species ?? null),
       // `CreateFlowerDto` ne porte pas de `speciesId` : à la création (dont le
       // push de sync), l'espèce n'existe qu'en texte libre. On la rattache ici.
-      speciesId: dto.species ? await this.resolveSpeciesId(dto.species) : null,
-      tags: dto.tags ?? [],
+      speciesId:
+        !isE2ee && dto.species ? await this.resolveSpeciesId(dto.species) : null,
+      tags: isE2ee ? [] : (dto.tags ?? []),
+      encryptionVersion: isE2ee ? 1 : 0,
+      encryptedPayload: isE2ee ? (dto.encryptedPayload ?? null) : null,
+      encryptedGps: isE2ee ? (dto.encryptedGps ?? null) : null,
     });
 
     const saved = await this.flowers.save(entity);
+    if (isE2ee && dto.wrappedContentKey && this.crypto) {
+      await this.crypto.upsertOwnerKey(
+        saved.id,
+        ownerId,
+        dto.wrappedContentKey,
+        dto.wrappedGpsKey,
+      );
+    }
     // Photo de couverture initiale (NODE-104) : même clé que l'image principale.
     await this.photos.save(
       this.photos.create({
@@ -212,14 +235,16 @@ export class FlowersService {
     }
 
     const hashes = await validateClientImageVariants(input, thumbnailInput);
-    const imageKey = this.storage.buildContentKey(ownerId, hashes.fullSha256, 'webp');
+    const ext = hashes.encrypted ? 'enc' : 'webp';
+    const contentType = hashes.encrypted ? 'application/octet-stream' : 'image/webp';
+    const imageKey = this.storage.buildContentKey(ownerId, hashes.fullSha256, ext);
     const thumbnailKey = this.storage.buildContentKey(
       ownerId,
       hashes.thumbnailSha256,
-      'webp',
+      ext,
     );
-    await this.storage.putObject(imageKey, input, 'image/webp');
-    await this.storage.putObject(thumbnailKey, thumbnailInput, 'image/webp');
+    await this.storage.putObject(imageKey, input, contentType);
+    await this.storage.putObject(thumbnailKey, thumbnailInput, contentType);
 
     // Inclut l'ancienne miniature : sinon un ré-upload laissait un thumbnail
     // orphelin sur MinIO à chaque remplacement d'image.
@@ -297,30 +322,58 @@ export class FlowersService {
     if (!flower) {
       throw new NotFoundException('Fleur introuvable.');
     }
-    if (dto.notes !== undefined) flower.notes = dto.notes;
     if (dto.visibility !== undefined) flower.visibility = dto.visibility;
     if (dto.feedIncludeGps !== undefined) {
       flower.feedIncludeGps = dto.feedIncludeGps;
     }
     if (dto.takenAt !== undefined) flower.takenAt = new Date(dto.takenAt);
-    if (dto.species !== undefined) flower.species = dto.species;
-    // Rattachement au référentiel (NODE-128) : le propriétaire pose species_id
-    // via le sélecteur. On recharge la relation pour exposer l'espèce résolue.
-    if (dto.speciesId !== undefined) {
-      flower.speciesId = dto.speciesId;
+    const isE2ee =
+      dto.encryptionVersion === 1 ||
+      (dto.encryptionVersion !== 0 && flower.encryptionVersion === 1);
+    if (isE2ee) {
+      flower.encryptionVersion = 1;
+      flower.notes = '';
+      flower.species = null;
+      flower.speciesId = null;
       flower.speciesRef = null;
-    } else if (dto.species !== undefined) {
-      // Texte libre sans sélection : on résout nous-mêmes. Couvre aussi la
-      // correction d'un nom déjà rattaché — sans ce recalcul, `species_id`
-      // resterait sur l'ANCIENNE espèce et l'herbier afficherait la mauvaise.
-      flower.speciesId = await this.resolveSpeciesId(dto.species);
-      flower.speciesRef = null;
+      flower.tags = [];
+      flower.location = null;
+      flower.accuracyM = null;
+      if (dto.encryptedPayload !== undefined) {
+        flower.encryptedPayload = dto.encryptedPayload;
+      }
+      if (dto.encryptedGps !== undefined) {
+        flower.encryptedGps = dto.encryptedGps;
+      }
+      if (dto.wrappedContentKey && this.crypto) {
+        await this.crypto.upsertOwnerKey(
+          flower.id,
+          ownerId,
+          dto.wrappedContentKey,
+          dto.wrappedGpsKey,
+        );
+      }
+    } else {
+      if (dto.notes !== undefined) flower.notes = dto.notes;
+      if (dto.species !== undefined) flower.species = dto.species;
+      // Rattachement au référentiel (NODE-128) : le propriétaire pose species_id
+      // via le sélecteur. On recharge la relation pour exposer l'espèce résolue.
+      if (dto.speciesId !== undefined) {
+        flower.speciesId = dto.speciesId;
+        flower.speciesRef = null;
+      } else if (dto.species !== undefined) {
+        // Texte libre sans sélection : on résout nous-mêmes. Couvre aussi la
+        // correction d'un nom déjà rattaché — sans ce recalcul, `species_id`
+        // resterait sur l'ANCIENNE espèce et l'herbier afficherait la mauvaise.
+        flower.speciesId = await this.resolveSpeciesId(dto.species);
+        flower.speciesRef = null;
+      }
+      if (dto.tags !== undefined) flower.tags = dto.tags;
     }
-    if (dto.tags !== undefined) flower.tags = dto.tags;
     const saved = await this.flowers.save(flower);
     // Les deux branches ci-dessus ont pu changer `speciesId` : dans les deux cas
     // la relation doit être relue pour que la réponse porte l'espèce résolue.
-    if (dto.speciesId !== undefined || dto.species !== undefined) {
+    if (!isE2ee && (dto.speciesId !== undefined || dto.species !== undefined)) {
       const reloaded = await this.flowers.findOne({
         where: { id: saved.id, ownerId },
         relations: { speciesRef: true },
@@ -364,6 +417,10 @@ export class FlowersService {
     const commentCount = await this.comments.count({
       where: { flowerId: flower.id },
     });
+    const flowerKey =
+      viewerId && this.crypto && (flower.encryptionVersion ?? 0) === 1
+        ? await this.crypto.getKeyForViewer(flower.id, viewerId)
+        : null;
     return this.buildResponse(
       flower,
       photos,
@@ -371,6 +428,7 @@ export class FlowersService {
       reactionCounts,
       myReaction,
       commentCount,
+      flowerKey,
     );
   }
 
@@ -425,6 +483,14 @@ export class FlowersService {
       commentCountByFlower.set(row.flowerId, Number(row.count));
     }
 
+    const e2eeIds = flowers
+      .filter((f) => (f.encryptionVersion ?? 0) === 1)
+      .map((f) => f.id);
+    const keyByFlower =
+      viewerId && this.crypto && e2eeIds.length > 0
+        ? await this.crypto.getKeysForViewer(e2eeIds, viewerId)
+        : new Map<string, FlowerKey>();
+
     return Promise.all(
       flowers.map((flower) => {
         const { likeCount, reactionCounts, myReaction } = aggregateReactions(
@@ -438,6 +504,7 @@ export class FlowersService {
           reactionCounts,
           myReaction,
           commentCountByFlower.get(flower.id) ?? 0,
+          keyByFlower.get(flower.id) ?? null,
         );
       }),
     );
@@ -451,6 +518,7 @@ export class FlowersService {
     reactionCounts: Partial<Record<Reaction, number>>,
     myReaction: Reaction | null,
     commentCount: number,
+    flowerKey: FlowerKey | null = null,
   ): Promise<FlowerResponse> {
     const [longitude, latitude] = flower.location?.coordinates ?? [null, null];
     const photoResponses: PhotoResponse[] = await Promise.all(
@@ -498,6 +566,11 @@ export class FlowersService {
       // par défaut hors contexte de partage ciblé (TÂCHE 3.6).
       shareId: null,
       sharedAt: null,
+      encryptionVersion: flower.encryptionVersion ?? 0,
+      encryptedPayload: flower.encryptedPayload ?? null,
+      encryptedGps: flower.encryptedGps ?? null,
+      wrappedContentKey: flowerKey?.wrappedContentKey ?? null,
+      wrappedGpsKey: flowerKey?.wrappedGpsKey ?? null,
       createdAt: flower.createdAt,
       updatedAt: flower.updatedAt,
     };

@@ -1,6 +1,7 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
+import { CryptoService } from '../crypto/crypto.service';
 import { Flower } from '../flowers/flower.entity';
 import { DeviceTokensService } from '../push/device-tokens.service';
 import { PushSender } from '../push/push.sender';
@@ -21,6 +22,7 @@ export class NotificationsService {
     private readonly devices: DeviceTokensService,
     private readonly users: UsersService,
     private readonly storage: StorageService,
+    @Optional() private readonly crypto?: CryptoService,
   ) {}
 
   async create(
@@ -35,13 +37,6 @@ export class NotificationsService {
     return saved;
   }
 
-  /**
-   * Variante best-effort de {@link create} : une notification est un effet de
-   * bord d'une action DÉJÀ réussie et committée (partage, commentaire, amitié,
-   * demande d'identification). Un échec d'insertion (destinataire supprimé
-   * entre-temps, erreur transitoire) ne doit pas renvoyer un 500 alors que
-   * l'action est faite — on journalise et on continue.
-   */
   async createSafe(
     userId: string,
     type: NotificationType,
@@ -56,7 +51,6 @@ export class NotificationsService {
     }
   }
 
-  /** Envoie un push best-effort vers les appareils de l'utilisateur. */
   private async dispatchPush(
     userId: string,
     type: NotificationType,
@@ -65,35 +59,19 @@ export class NotificationsService {
     const tokens = await this.devices.tokensFor(userId);
     if (tokens.length === 0) return;
     try {
-      const enriched = await this.enrichForPush(data);
+      const enriched = await this.enrichForPush(data, userId);
       await this.push.send(tokens, { type, data: enriched });
     } catch (error) {
-      // Le push ne doit jamais faire échouer la notification in-app.
       this.logger.warn(`Échec d'envoi du push « ${type} » : ${String(error)}`);
     }
   }
 
-  /**
-   * Enrichit le `data` du PUSH avec des libellés « incarnés » (TÂCHE 2.1) —
-   * « Marie a partagé Coquelicot » plutôt qu'un texte générique. Résolution
-   * FAITE À L'ENVOI (jamais figée) : le nom d'affichage de l'émetteur suit ses
-   * mises à jour ultérieures (cohérent avec 1.7).
-   *
-   * N'enrichit QUE la copie destinée au push : la notification in-app persistée
-   * conserve ses identifiants bruts. Reste data-only et léger (payload ≤ 4 Ko) :
-   * un nom, une espèce et une URL de miniature — dont l'URL présignée de lecture
-   * est à longue durée (7 jours par défaut), pas à courte durée de vie.
-   *
-   * Best-effort : une résolution partielle (émetteur/fleur supprimé entre-temps)
-   * n'empêche pas l'envoi — on renvoie ce qui a pu être résolu.
-   */
   private async enrichForPush(
     data: Record<string, unknown>,
+    recipientUserId?: string,
   ): Promise<Record<string, unknown>> {
     const enriched: Record<string, unknown> = { ...data };
 
-    // Nom de l'émetteur : selon le type, l'identifiant est `byUserId`
-    // (cœur, commentaire, proposition…) ou `fromUserId` (partage, demande d'ami).
     const actorId = data.byUserId ?? data.fromUserId;
     if (typeof actorId === 'string' && actorId) {
       const actor = await this.users.findById(actorId);
@@ -102,22 +80,30 @@ export class NotificationsService {
       }
     }
 
-    // Espèce + miniature de la fleur concernée, quand une fleur est référencée
-    // (partage ciblé, cœur, commentaire, identification…). Le partage 'all' /
-    // 'album' n'a pas de `flowerId` : on n'ajoute alors rien.
     const flowerId = data.flowerId;
     if (typeof flowerId === 'string' && flowerId) {
       const flower = await this.flowers.findOne({ where: { id: flowerId } });
       if (flower) {
-        // N'écrase pas une espèce déjà transmise (ex. proposition : le texte
-        // proposé prime sur l'espèce courante de la fleur).
-        if (enriched.species == null && flower.species) {
+        const isE2ee = (flower.encryptionVersion ?? 0) === 1;
+        if (!isE2ee && enriched.species == null && flower.species) {
           enriched.species = flower.species;
         }
         if (flower.thumbnailKey) {
           enriched.thumbnailUrl = await this.storage.presignDownload(
             flower.thumbnailKey,
           );
+          if (isE2ee) {
+            enriched.encrypted = '1';
+            if (recipientUserId && this.crypto) {
+              const key = await this.crypto.getKeyForViewer(
+                flower.id,
+                recipientUserId,
+              );
+              if (key?.wrappedContentKey) {
+                enriched.wrappedContentKey = key.wrappedContentKey;
+              }
+            }
+          }
         }
       }
     }
@@ -132,9 +118,6 @@ export class NotificationsService {
       take: 100,
     });
 
-    // Le centre de notifications affiche une petite photo pour les demandes
-    // d'identification. L'URL est générée à la lecture (et non persistée) afin
-    // qu'elle soit encore valide même pour une notification ancienne.
     return Promise.all(
       notifications.map(async (notification) => {
         if (notification.type !== 'identification_requested') {
@@ -149,6 +132,12 @@ export class NotificationsService {
           if (!flower?.thumbnailKey) {
             return notification;
           }
+          const isE2ee = (flower.encryptionVersion ?? 0) === 1;
+          const wrappedContentKey =
+            isE2ee && this.crypto
+              ? (await this.crypto.getKeyForViewer(flower.id, userId))
+                  ?.wrappedContentKey
+              : undefined;
           return {
             ...notification,
             data: {
@@ -156,10 +145,11 @@ export class NotificationsService {
               thumbnailUrl: await this.storage.presignDownload(
                 flower.thumbnailKey,
               ),
+              ...(isE2ee ? { encrypted: '1' } : {}),
+              ...(wrappedContentKey ? { wrappedContentKey } : {}),
             },
           };
         } catch (error) {
-          // Une miniature indisponible ne doit pas masquer toute la liste.
           this.logger.warn(
             `Échec de la miniature de notification pour ${flowerId} : ${String(error)}`,
           );
@@ -175,7 +165,6 @@ export class NotificationsService {
     });
   }
 
-  /** Marque en une seule requête toutes les notifications de l'utilisateur. */
   async markAllRead(userId: string): Promise<number> {
     const result = await this.notifications.update(
       { userId, readAt: IsNull() },

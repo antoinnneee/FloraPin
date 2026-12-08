@@ -2,6 +2,9 @@ package com.florapin.app
 
 import android.app.Application
 import androidx.work.Configuration
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.florapin.app.crypto.E2eeMediaInterceptor
 import com.florapin.app.data.FloraDatabase
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.onboarding.OnboardingPrefs
@@ -9,15 +12,17 @@ import com.florapin.app.push.PushTokenRegistrar
 import com.florapin.app.sync.ConnectivityObserver
 import com.florapin.app.sync.SyncPreferences
 import com.florapin.app.sync.SyncScheduler
+import okhttp3.OkHttpClient
 
 /**
  * Classe Application : porte le cycle de vie app-scoped de l'observation réseau
  * et amorce la synchronisation (NODE-50).
  *
- * Choisie plutôt que MainActivity pour survivre aux recréations d'activité et
- * aux changements de configuration.
+ * Implémente [ImageLoaderFactory] pour déchiffrer à la volée les médias E2EE
+ * (`FPE1`) via [E2eeMediaInterceptor] sans jamais transmettre d'en-tête
+ * `Authorization` aux URLs présignées MinIO.
  */
-class FlorapinApp : Application(), Configuration.Provider {
+class FlorapinApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     private lateinit var connectivityObserver: ConnectivityObserver
 
@@ -26,6 +31,15 @@ class FlorapinApp : Application(), Configuration.Provider {
     // premier travail planifié.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .okHttpClient {
+                OkHttpClient.Builder()
+                    .addInterceptor(E2eeMediaInterceptor())
+                    .build()
+            }
+            .build()
 
     override fun onCreate() {
         super.onCreate()

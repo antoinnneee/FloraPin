@@ -1,5 +1,6 @@
 package com.florapin.app.network.api
 
+import com.florapin.app.network.dto.AcceptProposalRequest
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.MyIdentificationRequestDto
 import com.florapin.app.network.dto.ProposalStatsDto
@@ -59,6 +60,7 @@ interface IdentificationApi {
     suspend fun acceptProposal(
         @Path("id") flowerId: String,
         @Path("proposalId") proposalId: String,
+        @Body body: AcceptProposalRequest = AcceptProposalRequest(),
     ): SpeciesProposalDto
 
     /** Remercie l'auteur d'une proposition (« Merci 🌸 » en un tap ; idempotent). */

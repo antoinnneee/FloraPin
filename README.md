@@ -17,7 +17,7 @@ locale) ; le backend ajoute comptes, stockage cloud, partage et identification.
 - ☁️ Backend : comptes (JWT), upload cloud (MinIO), synchronisation, partage
   configurable (toutes mes fleurs / une fleur, avec ou sans GPS)
 - 👥 Amis, feed, notifications in-app
-- 🌿 Identification d'espèce (Pl@ntNet) + identification collaborative entre amis
+- 🌿 Identification collaborative d'espèces entre amis
 - 🏷️ Espèce & tags sur les fleurs, recherche
 
 ## Structure du dépôt
@@ -39,7 +39,7 @@ FloraPin/
 │     ├─ feed/           # Feed des amis
 │     ├─ friends/        # Amis (demandes, relations)
 │     ├─ share/          # Partage de fleurs / albums
-│     ├─ identify/       # Identification d'espèce (Pl@ntNet + collaborative)
+│     ├─ identify/       # Identification collaborative d'espèce entre amis
 │     ├─ likes/          # Cœurs sur les fleurs
 │     ├─ push/           # Notifications push (FCM)
 │     ├─ profile/        # Profil utilisateur
@@ -50,7 +50,7 @@ FloraPin/
 ├─ backend/              # API NestJS (TypeScript)
 │  ├─ src/               # modules auth, users, flowers, albums, friendships,
 │  │                     #   shares, feed, comments, likes, proposals,
-│  │                     #   identification, identification-requests, species,
+│  │                     #   identification-requests, species,
 │  │                     #   notifications, push, mail, sync, storage,
 │  │                     #   observability
 │  ├─ db/schema.sql      # schéma PostgreSQL + PostGIS de référence

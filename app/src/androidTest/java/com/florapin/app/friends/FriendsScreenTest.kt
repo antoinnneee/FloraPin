@@ -85,4 +85,8 @@ private class FakeFriendshipsApi(
         friendships.removeAll { it.id == id }
         return Response.success(null)
     }
+
+    override suspend fun listBlocked(): List<com.florapin.app.network.dto.BlockedUserDto> = emptyList()
+    override suspend fun block(userId: String): Response<Unit> = Response.success(Unit)
+    override suspend fun unblock(userId: String): Response<Unit> = Response.success(Unit)
 }

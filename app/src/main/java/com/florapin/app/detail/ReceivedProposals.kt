@@ -21,10 +21,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.MediaKeyRegistry
+import com.florapin.app.data.FlowerRepository
+import com.florapin.app.data.registerLocalKeys
 import com.florapin.app.identify.IdentificationStatusBadge
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.IdentificationApi
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.dto.AcceptProposalRequest
 import com.florapin.app.network.dto.IdentificationStatus
 import com.florapin.app.network.dto.SpeciesProposalDto
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,22 +43,14 @@ data class ReceivedProposalsUiState(
     val proposals: List<SpeciesProposalDto> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
-    /** Proposition dont l'acceptation est en cours. */
     val acceptingId: String? = null,
-    /** Proposition dont le refus est en cours. */
     val rejectingId: String? = null,
-    /** Proposition dont l'envoi du « Merci 🌸 » est en cours. */
     val thankingId: String? = null,
 )
 
-/**
- * Propositions d'espèce reçues par le propriétaire sur une de ses fleurs
- * (NODE-134). Charge en direct depuis le serveur (`GET flowers/{id}/proposals`)
- * et permet d'en accepter une (`POST .../accept`). Indépendant de la sync
- * device-first : ces données collaboratives vivent côté serveur.
- */
 class ReceivedProposalsViewModel(
     private val api: IdentificationApi,
+    private val flowersRepo: FlowerRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReceivedProposalsUiState())
@@ -64,20 +61,18 @@ class ReceivedProposalsViewModel(
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             _state.value = try {
+                flowersRepo?.findByServerId(flowerServerId)?.registerLocalKeys()
+                val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerServerId)
                 val proposals = api.listProposals(flowerServerId)
                     .filter { it.status == "pending" }
+                    .map { FlowerCryptoMapper.decryptProposal(it, contentKey) }
                 _state.value.copy(loading = false, proposals = proposals, error = null)
             } catch (e: Exception) {
-                // Une fleur d'un autre que soi renvoie 404 : on masque simplement.
                 _state.value.copy(loading = false, proposals = emptyList(), error = null)
             }
         }
     }
 
-    /**
-     * Accepte [proposal] : applique l'espèce côté serveur puis notifie l'appelant
-     * via [onAccepted] pour répercuter l'espèce sur la fleur locale (device-first).
-     */
     fun accept(
         flowerServerId: String,
         proposal: SpeciesProposalDto,
@@ -87,7 +82,22 @@ class ReceivedProposalsViewModel(
         _state.update { it.copy(acceptingId = proposal.id, error = null) }
         viewModelScope.launch {
             try {
-                api.acceptProposal(flowerServerId, proposal.id)
+                val local = flowersRepo?.findByServerId(flowerServerId)
+                local?.registerLocalKeys()
+                val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerServerId)
+                val req = if (local != null && local.encryptionVersion == 1 && contentKey != null) {
+                    AcceptProposalRequest(
+                        encryptedPayload = FlowerCryptoMapper.encryptMeta(
+                            notes = local.notes,
+                            species = proposal.species,
+                            tags = local.tags,
+                            contentKey = contentKey,
+                        ),
+                    )
+                } else {
+                    AcceptProposalRequest()
+                }
+                api.acceptProposal(flowerServerId, proposal.id, req)
                 onAccepted(proposal.species)
                 _state.update {
                     it.copy(
@@ -106,18 +116,17 @@ class ReceivedProposalsViewModel(
         }
     }
 
-    /**
-     * Envoie un « Merci 🌸 » à l'auteur de [proposal] (TÂCHE 4.3). Idempotent côté
-     * serveur (un seul merci par proposition) : la proposition remerciée est
-     * conservée dans la liste, mais marquée `thankedAt` pour désactiver le bouton.
-     */
     fun thank(flowerServerId: String, proposal: SpeciesProposalDto) {
         if (_state.value.thankingId != null) return
         if (proposal.thankedAt != null) return
         _state.update { it.copy(thankingId = proposal.id, error = null) }
         viewModelScope.launch {
             try {
-                val updated = api.thankProposal(flowerServerId, proposal.id)
+                val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerServerId)
+                val updated = FlowerCryptoMapper.decryptProposal(
+                    api.thankProposal(flowerServerId, proposal.id),
+                    contentKey,
+                )
                 _state.update {
                     it.copy(
                         thankingId = null,
@@ -137,7 +146,6 @@ class ReceivedProposalsViewModel(
         }
     }
 
-    /** Refuse [proposal] : retirée côté serveur puis de la liste affichée. */
     fun reject(flowerServerId: String, proposal: SpeciesProposalDto) {
         if (_state.value.rejectingId != null) return
         _state.update { it.copy(rejectingId = proposal.id, error = null) }
@@ -166,19 +174,18 @@ class ReceivedProposalsViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val tokenStore = EncryptedTokenStore(context.applicationContext)
+                    val appContext = context.applicationContext
+                    val tokenStore = EncryptedTokenStore(appContext)
                     val apis = NetworkModule.createAuthenticated(tokenStore)
-                    return ReceivedProposalsViewModel(apis.identification) as T
+                    return ReceivedProposalsViewModel(
+                        apis.identification,
+                        FlowerRepository.from(appContext),
+                    ) as T
                 }
             }
     }
 }
 
-/**
- * Section « Propositions reçues » affichée sur le détail d'une fleur non
- * identifiée du propriétaire : une carte par proposition (espèce + bouton
- * « Accepter »). Masquée s'il n'y a aucune proposition en attente.
- */
 @Composable
 fun ReceivedProposalsSection(
     viewModel: ReceivedProposalsViewModel,
@@ -207,8 +214,6 @@ fun ReceivedProposalsSection(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            // Statut de la demande (TÂCHE 4.2) : cette section n'apparaît que tant
-            // que la fleur reste à identifier, donc la demande est « En attente ».
             IdentificationStatusBadge(status = IdentificationStatus.PENDING)
         }
         state.proposals.forEach { proposal ->
@@ -223,7 +228,6 @@ fun ReceivedProposalsSection(
                         text = "🌿 ${proposal.species}",
                         style = MaterialTheme.typography.bodyLarge,
                     )
-                    // « De qui » vient la proposition (NODE-134).
                     Text(
                         text = "Proposé par ${
                             proposal.proposedByName.ifBlank { "un ami" }
@@ -231,9 +235,6 @@ fun ReceivedProposalsSection(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    // « Merci 🌸 » en un tap (TÂCHE 4.3) : remercie l'auteur sans
-                    // trancher la proposition. Idempotent : une fois remerciée
-                    // (thankedAt renseigné), le bouton devient un état passif.
                     val thanked = proposal.thankedAt != null
                     TextButton(
                         onClick = { onThank(proposal) },

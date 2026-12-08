@@ -391,4 +391,21 @@ describe('CommentsService', () => {
       { userId: M, displayName: `Nom ${M}` },
     ]);
   });
-});
+
+  it('chiffre E2EE v1 : stocke encryptedBody sans texte en clair', async () => {
+    const M = randomUUID();
+    friendsByUser.set(OWNER, [M]);
+    viewersWithAccess.add(M);
+    flowerRepo.seed({ id: FLOWER, ownerId: OWNER });
+
+    const created = await service.post(OWNER, FLOWER, '', undefined, {
+      encryptionVersion: 1,
+      encryptedBody: 'FPE1:secret-comment',
+      mentionedUserIds: [M],
+    });
+
+    expect(created.encryptionVersion).toBe(1);
+    expect(created.body).toBe('');
+    expect(created.encryptedBody).toBe('FPE1:secret-comment');
+    expect(notified).toContainEqual({ userId: M, type: 'comment_mention' });
+  });});

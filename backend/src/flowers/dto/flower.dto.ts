@@ -3,6 +3,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsISO8601,
   IsLatitude,
   IsLongitude,
@@ -61,6 +62,31 @@ export class CreateFlowerDto {
   @IsString({ each: true })
   @MaxLength(60, { each: true })
   tags?: string[];
+
+  @IsOptional()
+  @IsInt()
+  @IsIn([0, 1])
+  encryptionVersion?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32768)
+  encryptedPayload?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  encryptedGps?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  wrappedContentKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  wrappedGpsKey?: string | null;
 }
 
 export class UpdateFlowerDto {
@@ -98,6 +124,31 @@ export class UpdateFlowerDto {
   @IsString({ each: true })
   @MaxLength(60, { each: true })
   tags?: string[];
+
+  @IsOptional()
+  @IsInt()
+  @IsIn([0, 1])
+  encryptionVersion?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32768)
+  encryptedPayload?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  encryptedGps?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  wrappedContentKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  wrappedGpsKey?: string | null;
 }
 
 /** Filtres de recherche des fleurs (par espèce / étiquette). */

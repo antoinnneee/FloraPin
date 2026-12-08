@@ -307,15 +307,13 @@ private fun ProfileTab(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = if (state.emailVerified) "✓ Email vérifié" else "⚠ Email non vérifié",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (state.emailVerified) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                )
+                if (state.emailVerified) {
+                    Text(
+                        text = "✓ Email vérifié",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 OutlinedButton(
                     onClick = onEditName,
                     modifier = Modifier.fillMaxWidth(),
@@ -746,11 +744,11 @@ private const val MAX_DIAGNOSTICS_MESSAGE_CHARS = 2_000
 @Composable
 private fun EmailVerificationSection(
     currentEmail: String,
-    sending: Boolean,
+    @Suppress("UNUSED_PARAMETER") sending: Boolean,
     verificationMessage: String?,
     emailSaving: Boolean,
     emailError: String?,
-    onVerify: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onVerify: () -> Unit,
     onChangeEmail: (String) -> Unit,
 ) {
     var email by remember(currentEmail) { mutableStateOf(currentEmail) }
@@ -760,10 +758,9 @@ private fun EmailVerificationSection(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Vérifier votre adresse", style = MaterialTheme.typography.titleSmall)
+            Text("Adresse email", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Vous pouvez corriger votre adresse avant de la vérifier ; " +
-                    "le changement n'est plus possible une fois vérifiée.",
+                "Modifiez votre adresse email si besoin (elle sert pour la connexion et la récupération du compte).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -789,21 +786,6 @@ private fun EmailVerificationSection(
                 Text("Enregistrer la nouvelle adresse")
             }
 
-            // Vérification d'email désactivée tant que l'envoi d'emails n'est pas
-            // opérationnel (configuration DNS en cours). Réactiver en repassant
-            // `enabled = !sending` une fois le DNS/SMTP configuré.
-            Button(
-                onClick = onVerify,
-                enabled = false,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Vérifier mon email (bientôt)")
-            }
-            Text(
-                "L'envoi d'email n'est pas encore activé (configuration DNS en cours).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             verificationMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -1082,13 +1064,23 @@ private fun defaultBackupFileName(): String {
 @Composable
 private fun PrivacyPolicyLink() {
     val context = LocalContext.current
-    TextButton(
-        onClick = {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))
-            context.startActivity(intent)
-        },
-    ) {
-        Text("Politique de confidentialité")
+    Column {
+        TextButton(
+            onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.TERMS_URL))
+                context.startActivity(intent)
+            },
+        ) {
+            Text("Conditions d'utilisation")
+        }
+        TextButton(
+            onClick = {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))
+                context.startActivity(intent)
+            },
+        ) {
+            Text("Politique de confidentialité")
+        }
     }
 }
 

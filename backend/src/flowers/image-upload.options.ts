@@ -40,11 +40,22 @@ export const imageUploadOptions: MulterOptions = {
   },
 };
 
-/** Deux WebP déjà optimisés par l'app : plein format + miniature. */
+/** Deux variantes optimisées par l'app : WebP en clair ou blob E2EE FPE1. */
 export const imageVariantsUploadOptions: MulterOptions = {
   limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES, files: 2 },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype === 'image/webp') cb(null, true);
-    else cb(new BadRequestException('Les variantes doivent être en WebP.'), false);
+    if (
+      file.mimetype === 'image/webp' ||
+      file.mimetype === 'application/octet-stream'
+    ) {
+      cb(null, true);
+    } else {
+      cb(
+        new BadRequestException(
+          'Les variantes doivent être en WebP ou chiffrées (octet-stream).',
+        ),
+        false,
+      );
+    }
   },
 };

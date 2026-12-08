@@ -5,19 +5,19 @@ import org.junit.Test
 
 class ImageQualityPolicyTest {
     @Test
-    fun beta_grantsPremiumToEveryAccount() {
+    fun v1_grantsPremiumToEveryAccount() {
         val profile = ImageQualityPolicy.profileFor(
             premiumEntitlement = false,
-            betaGrantsPremium = true,
+            grantPremiumToAll = true,
         )
         assertEquals(ImageQualityPolicy.premium, profile)
     }
 
     @Test
-    fun stable_nonPremiumAccountUsesStandardProfile() {
+    fun nonPremiumAccountUsesStandardProfileWhenGlobalGrantDisabled() {
         val profile = ImageQualityPolicy.profileFor(
             premiumEntitlement = false,
-            betaGrantsPremium = false,
+            grantPremiumToAll = false,
         )
         assertEquals(ImageQualityPolicy.standard, profile)
         assertEquals(3_200, profile.maxEdge)
@@ -25,10 +25,10 @@ class ImageQualityPolicyTest {
     }
 
     @Test
-    fun stable_premiumAccountKeepsPremiumProfile() {
+    fun premiumAccountKeepsPremiumProfile() {
         val profile = ImageQualityPolicy.profileFor(
             premiumEntitlement = true,
-            betaGrantsPremium = false,
+            grantPremiumToAll = false,
         )
         assertEquals(ImageQualityPolicy.premium, profile)
         assertEquals(4_000, profile.maxEdge)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.crypto.KeyDistributionEngine
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.FriendshipsApi
 import com.florapin.app.network.api.SharesApi
@@ -19,13 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
-/** Périmètre des partages créés depuis la feuille : la fleur affichée, rien d'autre. */
 private const val SCOPE_FLOWER = "flower"
 
-/**
- * État de la feuille de partage : amis disponibles (les destinataires récents
- * d'abord), partages existants de la fleur.
- */
 data class ShareUiState(
     val loading: Boolean = false,
     val creating: Boolean = false,
@@ -34,18 +30,11 @@ data class ShareUiState(
     val error: String? = null,
 )
 
-/**
- * Logique de partage d'une fleur : liste les amis (acceptés) et les partages
- * existants, crée un partage (destinataire + GPS), révoque. APIs injectées (test).
- *
- * Création et révocation mettent l'état à jour sur place plutôt que de relancer
- * un [load] complet : recréer l'état viderait un instant la liste des partages,
- * ce qui ramènerait la feuille en haut et forcerait l'utilisateur à re-scroller.
- */
 class ShareViewModel(
     private val friendshipsApi: FriendshipsApi,
     private val sharesApi: SharesApi,
     private val recents: RecentRecipientsStore,
+    private val keyDistribution: KeyDistributionEngine? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ShareUiState(loading = true))
@@ -74,18 +63,12 @@ class ShareViewModel(
         }
     }
 
-    /**
-     * Amis triés par usage : ceux récemment choisis comme destinataires en tête
-     * (dans l'ordre du plus récent), le reste ensuite dans l'ordre du serveur.
-     * La feuille n'affiche en raccourci que les premiers.
-     */
     private fun sortByRecency(friends: List<FriendUserDto>): List<FriendUserDto> {
         val rank = recents.recentFriendIds().withIndex().associate { (i, id) -> id to i }
         val (recent, others) = friends.partition { it.id in rank }
         return recent.sortedBy { rank.getValue(it.id) } + others
     }
 
-    /** Partage la fleur [flowerId] avec un ami précis. */
     fun createShare(friendId: String, includeGps: Boolean, flowerId: String) {
         val current = _state.value
         if (current.creating || current.shares.any {
@@ -110,6 +93,7 @@ class ShareViewModel(
                         includeGps = includeGps,
                     ),
                 )
+                runCatching { keyDistribution?.syncPendingGrants() }
                 recents.rememberRecentFriend(friendId)
                 _state.update {
                     it.copy(
@@ -125,11 +109,6 @@ class ShareViewModel(
         }
     }
 
-    /**
-     * Partage la fleur avec *tous* les amis acceptés en une requête
-     * ([SharesApi.createForAllFriends]) : un partage réseau unique, qui vaudra
-     * aussi pour les amis ajoutés plus tard.
-     */
     fun createShareForAll(includeGps: Boolean, flowerId: String) {
         val current = _state.value
         if (current.creating || current.shares.any {
@@ -152,6 +131,7 @@ class ShareViewModel(
                         includeGps = includeGps,
                     ),
                 )
+                runCatching { keyDistribution?.syncPendingGrants() }
                 _state.update {
                     it.copy(
                         shares = it.shares.filterNot { existing -> existing.id == share.id } + share,
@@ -166,10 +146,6 @@ class ShareViewModel(
         }
     }
 
-    /**
-     * Révoque un partage. La ligne disparaît immédiatement ; si l'appel échoue,
-     * elle est remise à sa place et l'erreur est affichée.
-     */
     fun revoke(id: String) {
         val previous = _state.value.shares
         if (previous.none { it.id == id }) return
@@ -183,11 +159,6 @@ class ShareViewModel(
         }
     }
 
-    /**
-     * Message d'erreur lisible. Pour une réponse HTTP, on extrait le champ
-     * `message` du corps JSON renvoyé par le backend (ex. « Le partage est
-     * réservé aux amis acceptés. ») plutôt que d'afficher « HTTP 4xx ».
-     */
     private fun messageOf(e: Exception): String = when (e) {
         is HttpException -> apiMessage(e) ?: "Erreur réseau. Réessayez."
         else -> e.message ?: "Erreur réseau. Réessayez."
@@ -200,7 +171,6 @@ class ShareViewModel(
         }.getOrNull()
 
     companion object {
-        /** Extrait la valeur du champ JSON `message` d'un corps d'erreur NestJS. */
         private val MESSAGE_REGEX = Regex("\"message\"\\s*:\\s*\"([^\"]*)\"")
 
         fun factory(context: Context): ViewModelProvider.Factory =
@@ -214,6 +184,7 @@ class ShareViewModel(
                         apis.friendships,
                         apis.shares,
                         SharePreferences(appContext),
+                        KeyDistributionEngine(apis.crypto, tokenStore),
                     ) as T
                 }
             }

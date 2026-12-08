@@ -1,0 +1,208 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Footer from '../components/Footer.astro';
+
+const lastUpdated = '8 décembre 2026';
+const contact = 'contact@florapin.pattounecorp.ovh';
+---
+
+<Layout
+  title="Conditions générales d'utilisation — FloraPin"
+  description="Conditions générales d'utilisation de FloraPin : respect d'autrui, chiffrement de bout en bout, modération et signalement."
+>
+  <main class="page">
+    <div class="container">
+      <a class="back" href="/">← Retour à l'accueil</a>
+      <span class="eyebrow">Cadre d'utilisation</span>
+      <h1>Conditions générales d'utilisation</h1>
+      <p class="updated">Dernière mise à jour : {lastUpdated}</p>
+
+      <p class="intro">
+        En créant un compte ou en utilisant l'application FloraPin (Android et
+        compagnon Windows), vous acceptez les présentes conditions générales
+        d'utilisation. Elles visent à préserver un espace botanique sûr,
+        respectueux et respectueux de votre vie privée.
+      </p>
+
+      <section>
+        <h2>1. Objet du service</h2>
+        <p>
+          FloraPin vous permet de photographier des plantes sauvages ou
+          cultivées, d'en conserver la localisation et vos notes dans votre
+          herbier personnel, puis de partager librement certaines observations
+          avec vos amis acceptés.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Chiffrement de bout en bout et clé de récupération</h2>
+        <p>
+          Vos photos, notes, commentaires, propositions d'espèce et coordonnées
+          GPS synchronisées sont chiffrés de bout en bout sur vos appareils. Une
+          clé de récupération personnelle au format <code>FP-…</code> vous est
+          remise à la configuration de votre coffre.
+        </p>
+        <p>
+          FloraPin ne connaît pas votre clé privée et ne peut pas déchiffrer
+          vos données personnelles sans votre concours. Conservez votre clé de
+          récupération en lieu sûr : sans elle ni votre mot de passe d'origine,
+          vos anciennes observations chiffrées restent illisibles après une
+          réinitialisation.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Règles de conduite et tolérance zéro</h2>
+        <p>
+          FloraPin applique une <strong>tolérance zéro</strong> envers les
+          contenus illicites et les comportements abusifs. Il est strictement
+          interdit de publier ou de transmettre :
+        </p>
+        <ul>
+          <li>
+            des images à caractère pornographique, violent, haineux,
+            discriminatoire ou portant atteinte à la dignité humaine ;
+          </li>
+          <li>
+            tout contenu mettant en danger des mineurs ou faisant l'apologie
+            d'activités illégales ;
+          </li>
+          <li>
+            du harcèlement, des menaces, des propos injurieux ou de
+            l'usurpation d'identité ;
+          </li>
+          <li>
+            du spam, de la publicité non sollicitée ou des atteintes à la vie
+            privée d'autrui.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. Signalement et blocage d'utilisateurs</h2>
+        <p>
+          Tout utilisateur peut à tout moment <strong>bloquer</strong> un autre
+          compte depuis le fil partagé, les commentaires ou la fiche d'un ami :
+          le blocage rompt immédiatement la relation d'amitié, révoque les clés
+          d'accès partagées et masque tout contenu futur entre les deux comptes.
+        </p>
+        <p>
+          Vous pouvez également <strong>signaler</strong> une publication, un
+          commentaire ou un compte directement dans l'application. Lorsqu'un
+          signalement porte sur un élément chiffré auquel vous avez accès,
+          l'envoi du signalement inclut la divulgation volontaire de la clé
+          unique de cet élément uniquement, afin de permettre à l'équipe de
+          modération de vérifier le contenu signalé. Cette clé n'est utilisée à
+          aucune autre fin et est définitivement supprimée dès clôture du
+          signalement.
+        </p>
+        <p>
+          Tout manquement avéré aux présentes conditions peut entraîner la
+          suppression du contenu concerné et la suspension immédiate du compte.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Propriété de vos contenus</h2>
+        <p>
+          Vous conservez l'entière propriété intellectuelle des photographies et
+          notes que vous publiez sur FloraPin. Vous accordez uniquement aux amis
+          et groupes avec lesquels vous choisissez de les partager les droits
+          nécessaires à leur consultation dans l'application.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. Données personnelles et contact</h2>
+        <p>
+          Le traitement de vos données personnelles est détaillé dans notre
+          <a href="/politique-de-confidentialite">politique de confidentialité</a>.
+          Vous pouvez supprimer votre compte et l'ensemble de vos données à tout
+          moment depuis l'application ou via la page
+          <a href="/suppression-compte">Supprimer mon compte</a>.
+        </p>
+        <p>
+          Pour toute question ou signalement hors application :
+          <a href={`mailto:${contact}`}>{contact}</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+  <Footer />
+</Layout>
+
+<style>
+  .page {
+    padding: clamp(64px, 9vw, 112px) 0 clamp(40px, 6vw, 72px);
+    background: var(--tilleul);
+  }
+
+  .back {
+    display: inline-block;
+    color: var(--feuille);
+    font-weight: 700;
+    margin-bottom: 24px;
+  }
+
+  .back:hover { color: var(--rose); }
+
+  h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 4.4vw, 2.9rem);
+    font-weight: 560;
+    color: var(--encre);
+    line-height: 1.16;
+    letter-spacing: -0.01em;
+  }
+
+  .updated {
+    color: var(--texte-doux);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    margin-top: 10px;
+  }
+
+  .intro {
+    margin-top: 26px;
+    font-size: 1.08rem;
+    color: var(--texte);
+    max-width: 720px;
+  }
+
+  section {
+    margin-top: 44px;
+    max-width: 720px;
+  }
+
+  section h2 {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-weight: 560;
+    color: var(--encre);
+    margin-bottom: 14px;
+  }
+
+  section p {
+    color: var(--texte);
+    margin-bottom: 12px;
+  }
+
+  section ul {
+    padding-left: 24px;
+    color: var(--texte);
+  }
+
+  section li {
+    margin-bottom: 10px;
+  }
+
+  section a {
+    color: var(--feuille);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  section a:hover { color: var(--rose); }
+</style>

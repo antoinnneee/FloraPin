@@ -76,7 +76,9 @@ import com.florapin.app.navigation.FloraBottomBar
 import com.florapin.app.network.api.CommentsApi
 import com.florapin.app.network.api.FriendshipsApi
 import com.florapin.app.network.api.IdentificationApi
+import com.florapin.app.network.dto.AcceptProposalRequest
 import com.florapin.app.network.dto.AddFriendByIdRequest
+import com.florapin.app.network.dto.BlockedUserDto
 import com.florapin.app.network.dto.CreateCommentRequest
 import com.florapin.app.network.dto.CreateFriendshipRequest
 import com.florapin.app.network.dto.FlowerCommentDto
@@ -606,13 +608,13 @@ private fun demoCommentsViewModel(): CommentsViewModel {
             override suspend fun post(
                 flowerId: String,
                 body: CreateCommentRequest,
-            ) = comments.first().copy(id = "new", body = body.body)
+            ) = comments.first().copy(id = "new", body = body.body.orEmpty())
 
             override suspend fun update(
                 flowerId: String,
                 commentId: String,
                 body: UpdateCommentRequest,
-            ) = comments.first().copy(id = commentId, body = body.body)
+            ) = comments.first().copy(id = commentId, body = body.body.orEmpty())
 
             override suspend fun delete(
                 flowerId: String,
@@ -637,6 +639,9 @@ private fun demoCommentsViewModel(): CommentsViewModel {
             override suspend fun accept(id: String): FriendshipDto = error("Unused")
             override suspend fun remove(id: String): Response<Unit> = Response.success(Unit)
             override suspend fun profile(id: String): FriendProfileDto = error("Unused")
+            override suspend fun listBlocked(): List<BlockedUserDto> = emptyList()
+            override suspend fun block(userId: String): Response<Unit> = Response.success(Unit)
+            override suspend fun unblock(userId: String): Response<Unit> = Response.success(Unit)
         },
     )
 }
@@ -668,6 +673,7 @@ private fun demoIdentificationRequestViewModel() = IdentificationRequestViewMode
         override suspend fun acceptProposal(
             flowerId: String,
             proposalId: String,
+            body: AcceptProposalRequest,
         ): SpeciesProposalDto = error("Unused")
 
         override suspend fun thankProposal(

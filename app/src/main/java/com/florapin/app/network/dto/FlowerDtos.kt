@@ -15,6 +15,11 @@ data class CreateFlowerRequest(
     val feedIncludeGps: Boolean? = null,
     val species: String? = null,
     val tags: List<String>? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedPayload: String? = null,
+    val encryptedGps: String? = null,
+    val wrappedContentKey: String? = null,
+    val wrappedGpsKey: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -28,6 +33,11 @@ data class UpdateFlowerRequest(
     /** FK référentiel (NODE-128) : rattache la fleur à une fiche espèce. */
     val speciesId: String? = null,
     val tags: List<String>? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedPayload: String? = null,
+    val encryptedGps: String? = null,
+    val wrappedContentKey: String? = null,
+    val wrappedGpsKey: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -94,6 +104,11 @@ data class FlowerDto(
     val photos: List<PhotoDto> = emptyList(),
     val createdAt: String,
     val updatedAt: String,
+    val encryptionVersion: Int = 0,
+    val encryptedPayload: String? = null,
+    val encryptedGps: String? = null,
+    val wrappedContentKey: String? = null,
+    val wrappedGpsKey: String? = null,
 )
 
 /**

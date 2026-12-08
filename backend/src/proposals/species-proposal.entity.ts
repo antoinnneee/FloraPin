@@ -24,6 +24,12 @@ export class SpeciesProposal {
   @Column({ type: 'text' })
   species: string;
 
+  @Column({ name: 'encryption_version', type: 'int', default: 0 })
+  encryptionVersion: number;
+
+  @Column({ name: 'encrypted_species', type: 'text', nullable: true })
+  encryptedSpecies: string | null;
+
   @Column({ type: 'text', default: 'pending' })
   status: ProposalStatus;
 

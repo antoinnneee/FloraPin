@@ -2,7 +2,6 @@ package com.florapin.app.detail
 
 import android.content.Context
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,9 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,22 +61,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.florapin.app.R
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.IdentityKeyPair
+import com.florapin.app.crypto.MediaKeyRegistry
+import com.florapin.app.data.FlowerRepository
+import com.florapin.app.data.registerLocalKeys
+import com.florapin.app.friends.FriendshipEvents
+import com.florapin.app.moderation.ReportDialog
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.CommentsApi
+import com.florapin.app.network.api.FlowersApi
 import com.florapin.app.network.api.FriendshipsApi
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.network.dto.CreateCommentRequest
 import com.florapin.app.network.dto.FlowerCommentDto
 import com.florapin.app.network.dto.FriendUserDto
 import com.florapin.app.network.dto.UpdateCommentRequest
 import com.florapin.app.ui.components.BotanicalIcon
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /** État de la section « Commentaires » d'une fleur. */
 data class CommentsUiState(
@@ -83,41 +93,28 @@ data class CommentsUiState(
     val draft: String = "",
     val loading: Boolean = false,
     val submitting: Boolean = false,
-    /** Commentaire dont la suppression est en cours. */
     val deletingId: String? = null,
-    /** Commentaire en cours d'édition (menu « Éditer »), `null` sinon. */
     val editingId: String? = null,
-    /** Texte en cours d'édition pour [editingId]. */
     val editDraft: String = "",
-    /** Édition en cours d'envoi. */
     val editSubmitting: Boolean = false,
-    /** Commentaire auquel le brouillon répond (citation), `null` sinon. */
     val replyingTo: FlowerCommentDto? = null,
-    /** Amis acceptés (mentionnables), chargés une fois pour l'autocomplete `@`. */
     val friends: List<FriendUserDto> = emptyList(),
-    /** Chargement en cours des amis mentionnables. */
     val friendsLoading: Boolean = false,
-    /** Table `id → nom` des amis, pour rendre `@[id]` en `@Nom` dans la saisie. */
     val friendNamesById: Map<String, String> = emptyMap(),
-    /** Suggestions courantes de l'autocomplete `@` (vide si pas de saisie `@…`). */
     val mentionSuggestions: List<FriendUserDto> = emptyList(),
-    /** Requête en cours ; non-null dès la saisie de `@`, même sans résultat. */
     val mentionQuery: String? = null,
-    /** Curseur brut utilisé pour remplacer précisément le fragment actif. */
     val mentionCursor: Int = 0,
     val error: String? = null,
 )
 
-/**
- * Fil de discussion d'une fleur : charge les commentaires
- * (`GET flowers/{id}/comments`), en poste (`POST`) et en supprime (`DELETE`).
- * Indépendant de la sync device-first : ces données collaboratives vivent côté
- * serveur. Utilisable côté propriétaire (détail) comme côté ami (feed).
- */
 class CommentsViewModel(
     private val api: CommentsApi,
     private val drafts: CommentDraftStore,
     private val friendships: FriendshipsApi? = null,
+    private val selfUserId: String? = null,
+    private val flowersRepo: FlowerRepository? = null,
+    private val flowersApi: FlowersApi? = null,
+    private val keyPairProvider: () -> IdentityKeyPair? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CommentsUiState())
@@ -126,14 +123,12 @@ class CommentsViewModel(
     private var serverId: String? = null
     private var friendsLoaded = false
 
-    /** Associe la fleur [flowerServerId] (idempotent) et charge ses commentaires. */
+    fun currentUserId(): String? = selfUserId
+
     fun bind(flowerServerId: String) {
-        // Amis mentionnables : indépendants de la fleur, chargés une seule fois.
         loadFriends()
         if (serverId != flowerServerId) {
             serverId = flowerServerId
-            // Nouvelle fleur : restaure le brouillon éventuellement persisté
-            // (survit à la fermeture de la sheet / redémarrage de l'appli).
             val restoredDraft = drafts.load(flowerServerId)
             val active = MentionText.activeQueryAt(restoredDraft, restoredDraft.length)
             _state.update {
@@ -151,16 +146,10 @@ class CommentsViewModel(
             load()
             return
         }
-        // Même fleur : rechargement explicite uniquement si pas encore chargée.
         if (!_state.value.loading && _state.value.comments.isNotEmpty()) return
         load()
     }
 
-    /**
-     * Charge les amis acceptés (mentionnables) une seule fois. Best-effort et
-     * device-first : sans réseau / sync, l'autocomplete reste simplement vide, la
-     * saisie de commentaires n'est pas bloquée.
-     */
     private fun loadFriends() {
         val friendshipsApi = friendships ?: return
         if (friendsLoaded || _state.value.friendsLoading) return
@@ -179,9 +168,6 @@ class CommentsViewModel(
                     friends = accepted,
                     friendsLoading = false,
                     friendNamesById = accepted.associate { u -> u.id to u.displayName },
-                    // L'utilisateur peut avoir commencé à saisir `@…` pendant
-                    // le chargement réseau : affiche alors les suggestions sans
-                    // exiger une nouvelle frappe.
                     mentionSuggestions = suggestionsFor(
                         it.draft,
                         it.mentionCursor,
@@ -192,24 +178,32 @@ class CommentsViewModel(
         }
     }
 
-    /** (Re)charge les commentaires de la fleur liée. */
     fun load() {
         val id = serverId ?: return
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             _state.value = try {
-                _state.value.copy(loading = false, comments = api.list(id), error = null)
+                val contentKey = resolveContentKey(id)
+                val decrypted = api.list(id).map {
+                    FlowerCryptoMapper.decryptComment(it, contentKey)
+                }
+                _state.value.copy(loading = false, comments = decrypted, error = null)
             } catch (e: Exception) {
-                // Fleur non accessible (403/404) : on masque simplement le fil.
                 _state.value.copy(loading = false, comments = emptyList(), error = null)
             }
         }
     }
 
-    /**
-     * Met à jour le brouillon du champ de saisie (et le persiste par fleur), puis
-     * recalcule les suggestions de mention selon la requête `@…` en cours.
-     */
+    private suspend fun resolveContentKey(flowerServerId: String): ByteArray? {
+        MediaKeyRegistry.contentKeyForFlower(flowerServerId)?.let { return it }
+        flowersRepo?.findByServerId(flowerServerId)?.registerLocalKeys()
+        MediaKeyRegistry.contentKeyForFlower(flowerServerId)?.let { return it }
+        val apiFlowers = flowersApi ?: return null
+        val dto = runCatching { apiFlowers.get(flowerServerId) }.getOrNull() ?: return null
+        FlowerCryptoMapper.decryptFlower(dto, keyPairProvider())
+        return MediaKeyRegistry.contentKeyForFlower(flowerServerId)
+    }
+
     fun updateDraft(text: String, cursor: Int = text.length) {
         val safeCursor = cursor.coerceIn(0, text.length)
         val active = MentionText.activeQueryAt(text, safeCursor)
@@ -221,29 +215,18 @@ class CommentsViewModel(
                 mentionSuggestions = suggestionsFor(text, safeCursor),
             )
         }
-        // Si le premier chargement réseau a échoué, une nouvelle saisie de
-        // mention offre une occasion naturelle de réessayer.
         if (active != null && _state.value.friends.isEmpty()) loadFriends()
         serverId?.let { drafts.save(it, text) }
     }
 
-    /**
-     * Insère la mention encodée de [friend] à la place de la requête `@…` en cours,
-     * ferme les suggestions et renvoie le nouveau texte (pour repositionner le
-     * curseur côté UI). Le brouillon encode l'id (`@[userId]`), pas le nom.
-     */
-    fun selectMention(friend: FriendUserDto): String {
-        return selectMentionAt(friend, _state.value.mentionCursor).text
-    }
+    fun selectMention(friend: FriendUserDto): String =
+        selectMentionAt(friend, _state.value.mentionCursor).text
 
-    /** Insère une suggestion au curseur et renvoie aussi sa nouvelle position. */
     fun selectMentionAt(friend: FriendUserDto, cursor: Int): MentionText.Insertion {
         val insertion = MentionText.insertMentionAt(_state.value.draft, friend.id, cursor)
         _state.update {
             it.copy(
                 draft = insertion.text,
-                // L'ami vient d'être choisi : garantit que son nom est résolvable
-                // même si la liste d'amis a évolué entre-temps.
                 friendNamesById = it.friendNamesById + (friend.id to friend.displayName),
                 mentionSuggestions = emptyList(),
                 mentionQuery = null,
@@ -254,12 +237,10 @@ class CommentsViewModel(
         return insertion
     }
 
-    /** Ferme le menu sans modifier le texte du message. */
     fun dismissMentionSuggestions() {
         _state.update { it.copy(mentionSuggestions = emptyList(), mentionQuery = null) }
     }
 
-    /** Amis dont le nom contient la requête `@…` courante (max 6), sinon vide. */
     private fun suggestionsFor(
         text: String,
         cursor: Int = text.length,
@@ -272,17 +253,14 @@ class CommentsViewModel(
             .take(6)
     }
 
-    /** Cible [comment] pour une réponse citée (le prochain envoi lui répondra). */
     fun startReply(comment: FlowerCommentDto) {
         _state.update { it.copy(replyingTo = comment, error = null) }
     }
 
-    /** Abandonne la réponse citée en cours : le prochain envoi repart au fil. */
     fun cancelReply() {
         _state.update { it.copy(replyingTo = null) }
     }
 
-    /** Poste le brouillon courant ; l'ajoute en fin de liste à la réussite. */
     fun submit() {
         val id = serverId ?: return
         val body = _state.value.draft.trim()
@@ -291,8 +269,19 @@ class CommentsViewModel(
         _state.update { it.copy(submitting = true, error = null) }
         viewModelScope.launch {
             try {
-                val created = api.post(id, CreateCommentRequest(body, replyToId))
-                // Envoi réussi : le brouillon persisté n'a plus lieu d'être.
+                val contentKey = resolveContentKey(id)
+                val req = if (contentKey != null) {
+                    CreateCommentRequest(
+                        body = null,
+                        replyToId = replyToId,
+                        encryptionVersion = 1,
+                        encryptedBody = FlowerCryptoMapper.encryptComment(body, contentKey),
+                        mentionedUserIds = FlowerCryptoMapper.extractMentionUserIds(body),
+                    )
+                } else {
+                    CreateCommentRequest(body, replyToId)
+                }
+                val created = FlowerCryptoMapper.decryptComment(api.post(id, req), contentKey)
                 drafts.clear(id)
                 _state.update {
                     it.copy(
@@ -315,22 +304,18 @@ class CommentsViewModel(
         }
     }
 
-    /** Ouvre l'édition de [comment] en pré-remplissant son texte courant. */
     fun startEdit(comment: FlowerCommentDto) {
         _state.update { it.copy(editingId = comment.id, editDraft = comment.body, error = null) }
     }
 
-    /** Met à jour le texte en cours d'édition. */
     fun updateEditDraft(text: String) {
         _state.update { it.copy(editDraft = text) }
     }
 
-    /** Abandonne l'édition en cours. */
     fun cancelEdit() {
         _state.update { it.copy(editingId = null, editDraft = "") }
     }
 
-    /** Envoie l'édition du commentaire courant et remplace la version affichée. */
     fun submitEdit() {
         val id = serverId ?: return
         val commentId = _state.value.editingId ?: return
@@ -339,7 +324,21 @@ class CommentsViewModel(
         _state.update { it.copy(editSubmitting = true, error = null) }
         viewModelScope.launch {
             try {
-                val updated = api.update(id, commentId, UpdateCommentRequest(body))
+                val contentKey = resolveContentKey(id)
+                val req = if (contentKey != null) {
+                    UpdateCommentRequest(
+                        body = null,
+                        encryptionVersion = 1,
+                        encryptedBody = FlowerCryptoMapper.encryptComment(body, contentKey),
+                        mentionedUserIds = FlowerCryptoMapper.extractMentionUserIds(body),
+                    )
+                } else {
+                    UpdateCommentRequest(body)
+                }
+                val updated = FlowerCryptoMapper.decryptComment(
+                    api.update(id, commentId, req),
+                    contentKey,
+                )
                 _state.update {
                     it.copy(
                         editSubmitting = false,
@@ -359,7 +358,6 @@ class CommentsViewModel(
         }
     }
 
-    /** Supprime [comment] côté serveur puis de la liste affichée. */
     fun delete(comment: FlowerCommentDto) {
         val id = serverId ?: return
         if (_state.value.deletingId != null) return
@@ -380,25 +378,47 @@ class CommentsViewModel(
         }
     }
 
+    fun removeCommentsByAuthorLocally(userId: String) {
+        _state.update {
+            it.copy(comments = it.comments.filterNot { c -> c.authoredBy == userId })
+        }
+    }
+
+    fun blockAuthor(userId: String) {
+        val friendshipsApi = friendships ?: return
+        viewModelScope.launch {
+            runCatching { friendshipsApi.block(userId) }.onSuccess {
+                FriendshipEvents.notifyChanged()
+                removeCommentsByAuthorLocally(userId)
+            }.onFailure {
+                _state.update { s -> s.copy(error = "Impossible de bloquer cet utilisateur.") }
+            }
+        }
+    }
+
     companion object {
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val tokenStore = EncryptedTokenStore(context.applicationContext)
+                    val appContext = context.applicationContext
+                    val tokenStore = EncryptedTokenStore(appContext)
                     val apis = NetworkModule.createAuthenticated(tokenStore)
-                    val drafts = PrefsCommentDraftStore(context.applicationContext)
-                    return CommentsViewModel(apis.comments, drafts, apis.friendships) as T
+                    val drafts = PrefsCommentDraftStore(appContext)
+                    return CommentsViewModel(
+                        apis.comments,
+                        drafts,
+                        apis.friendships,
+                        selfUserId = tokenStore.userId(),
+                        flowersRepo = FlowerRepository.from(appContext),
+                        flowersApi = apis.flowers,
+                        keyPairProvider = { tokenStore.identityKeyPair() },
+                    ) as T
                 }
             }
     }
 }
 
-/**
- * Section « Commentaires » d'une fleur : liste chronologique des messages (auteur
- * + texte + ancienneté) suivie d'un champ de saisie. Affichée aussi bien sur le
- * détail (propriétaire) que sur une fleur partagée (ami).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommentsSection(
@@ -440,16 +460,10 @@ fun CommentsSection(
             ReplyBanner(target = target, onCancel = { viewModel.cancelReply() })
         }
 
-        // Champ de saisie avec autocomplete de mention @ami. On tient une valeur
-        // locale TextFieldValue pour maîtriser le curseur (placé en fin après
-        // insertion d'une mention), tout en gardant le brouillon persisté (String)
-        // dans le ViewModel.
         var field by remember {
             mutableStateOf(TextFieldValue(state.draft, TextRange(state.draft.length)))
         }
         LaunchedEffect(state.draft) {
-            // Resynchronise sur un changement venu du ViewModel (restauration à
-            // l'ouverture, effacement après envoi, insertion d'une mention).
             if (field.text != state.draft) {
                 field = TextFieldValue(state.draft, TextRange(state.draft.length))
             }
@@ -466,9 +480,6 @@ fun CommentsSection(
         }
 
         if (scrollComments) {
-            // Dans la bottom sheet du flux « Partagées », un popup ancré sous le
-            // champ peut passer derrière l'IME. La liste reste donc dans la feuille,
-            // juste au-dessus du champ, et réduit la liste des commentaires.
             if (mentionMenuExpanded) {
                 Card(
                     modifier = Modifier
@@ -591,11 +602,6 @@ private fun MentionSuggestionItems(
     }
 }
 
-/**
- * Fil de discussion d'une fleur présenté en bottom sheet, réutilisé partout où
- * l'on commente une fleur distante (feed « Partagées avec moi », écran « à
- * identifier »…). La clé [flowerServerId] isole un ViewModel par fleur.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommentsBottomSheet(
@@ -627,10 +633,6 @@ fun CommentsBottomSheet(
     }
 }
 
-/**
- * Liste des commentaires. Dans la bottom sheet, elle prend uniquement l'espace
- * disponible et défile ; le champ de saisie conserve ainsi sa hauteur minimale.
- */
 @Composable
 private fun CommentList(
     state: CommentsUiState,
@@ -640,6 +642,49 @@ private fun CommentList(
 ) {
     val friendIds = remember(state.friends) { state.friends.mapTo(mutableSetOf()) { it.id } }
     val commentsById = remember(state.comments) { state.comments.associateBy { it.id } }
+    val selfId = viewModel.currentUserId()
+    var reportTarget by remember { mutableStateOf<FlowerCommentDto?>(null) }
+    var blockTarget by remember { mutableStateOf<FlowerCommentDto?>(null) }
+
+    reportTarget?.let { target ->
+        ReportDialog(
+            targetType = "comment",
+            targetLabel = "ce commentaire",
+            targetUserId = target.authoredBy,
+            flowerId = target.flowerId,
+            commentId = target.id,
+            onDismiss = { reportTarget = null },
+            onReported = { alsoBlocked ->
+                reportTarget = null
+                if (alsoBlocked) {
+                    viewModel.removeCommentsByAuthorLocally(target.authoredBy)
+                }
+            },
+        )
+    }
+
+    blockTarget?.let { target ->
+        val name = target.authorName.ifBlank { "cet utilisateur" }
+        AlertDialog(
+            onDismissRequest = { blockTarget = null },
+            title = { Text("Bloquer $name ?") },
+            text = {
+                Text("Vous ne verrez plus ses publications ni ses commentaires.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        blockTarget = null
+                        viewModel.blockAuthor(target.authoredBy)
+                    },
+                ) { Text("Bloquer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { blockTarget = null }) { Text("Annuler") }
+            },
+        )
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -653,18 +698,22 @@ private fun CommentList(
         }
 
         state.comments.forEach { comment ->
+            val isOtherUser = comment.authoredBy != selfId
             CommentCard(
                 comment = comment,
                 deleting = state.deletingId == comment.id,
                 editing = state.editingId == comment.id,
                 editDraft = state.editDraft,
                 editSubmitting = state.editSubmitting,
+                canModerate = isOtherUser,
                 onDelete = { viewModel.delete(comment) },
                 onStartEdit = { viewModel.startEdit(comment) },
                 onEditDraftChange = viewModel::updateEditDraft,
                 onSubmitEdit = { viewModel.submitEdit() },
                 onCancelEdit = { viewModel.cancelEdit() },
                 onReply = { viewModel.startReply(comment) },
+                onReport = { reportTarget = comment },
+                onBlockAuthor = { blockTarget = comment },
                 friendIds = friendIds,
                 replyToAuthorId = comment.replyToId
                     ?.let(commentsById::get)
@@ -675,11 +724,6 @@ private fun CommentList(
     }
 }
 
-/**
- * Affiché à la place du fil quand la fleur n'est pas encore synchronisée : les
- * commentaires vivent côté serveur, on invite donc l'utilisateur à synchroniser
- * plutôt que de masquer silencieusement la section.
- */
 @Composable
 fun CommentsLockedNotice(modifier: Modifier = Modifier) {
     Column(
@@ -706,12 +750,15 @@ private fun CommentCard(
     editing: Boolean,
     editDraft: String,
     editSubmitting: Boolean,
+    canModerate: Boolean,
     onDelete: () -> Unit,
     onStartEdit: () -> Unit,
     onEditDraftChange: (String) -> Unit,
     onSubmitEdit: () -> Unit,
     onCancelEdit: () -> Unit,
     onReply: () -> Unit,
+    onReport: () -> Unit,
+    onBlockAuthor: () -> Unit,
     friendIds: Set<String>,
     replyToAuthorId: String?,
     onOpenProfile: (String) -> Unit,
@@ -723,7 +770,6 @@ private fun CommentCard(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            // Citation : rappel de l'auteur et du texte du commentaire répondu.
             if (comment.replyToId != null) {
                 CommentQuote(
                     authorName = comment.replyToAuthorName,
@@ -762,20 +808,22 @@ private fun CommentCard(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        // Suffixe « · modifié » quand l'auteur a édité son commentaire.
                         text = relativeTime(comment.createdAt) +
                             if (comment.editedAt != null) " · modifié" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
-                    if ((comment.canEdit || comment.canDelete) && !editing) {
+                    if ((comment.canEdit || comment.canDelete || canModerate) && !editing) {
                         CommentActionsMenu(
                             canEdit = comment.canEdit,
                             canDelete = comment.canDelete,
+                            canModerate = canModerate,
                             deleting = deleting,
                             onEdit = onStartEdit,
                             onDelete = onDelete,
+                            onReport = onReport,
+                            onBlockAuthor = onBlockAuthor,
                         )
                     }
                 }
@@ -826,10 +874,6 @@ private fun CommentCard(
     }
 }
 
-/**
- * Citation d'un commentaire parent, affichée en tête d'une réponse : nom de
- * l'auteur cité et rappel tronqué de son texte, dans un liseré discret.
- */
 @Composable
 private fun CommentQuote(
     authorName: String?,
@@ -867,10 +911,6 @@ private fun CommentQuote(
     }
 }
 
-/**
- * Bandeau « En réponse à … » affiché au-dessus du champ de saisie quand une
- * réponse citée est en cours de rédaction, avec un bouton d'annulation.
- */
 @Composable
 private fun ReplyBanner(target: FlowerCommentDto, onCancel: () -> Unit) {
     Row(
@@ -892,14 +932,16 @@ private fun ReplyBanner(target: FlowerCommentDto, onCancel: () -> Unit) {
     }
 }
 
-/** Menu contextuel d'un commentaire : « Éditer » (auteur) et « Supprimer ». */
 @Composable
 private fun CommentActionsMenu(
     canEdit: Boolean,
     canDelete: Boolean,
+    canModerate: Boolean,
     deleting: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onReport: () -> Unit,
+    onBlockAuthor: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     IconButton(
@@ -932,14 +974,25 @@ private fun CommentActionsMenu(
                 },
             )
         }
+        if (canModerate) {
+            DropdownMenuItem(
+                text = { Text("Signaler ce commentaire") },
+                onClick = {
+                    expanded = false
+                    onReport()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Bloquer l'utilisateur", color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    expanded = false
+                    onBlockAuthor()
+                },
+            )
+        }
     }
 }
 
-/**
- * Corps de commentaire interactif : les mentions encore présentes dans la
- * liste d'amis ouvrent leur profil. Une ancienne mention reste rendue en clair,
- * mais ne porte aucune annotation cliquable.
- */
 @Composable
 private fun CommentBody(
     comment: FlowerCommentDto,
@@ -964,16 +1017,11 @@ private fun CommentBody(
     )
 }
 
-/** Un pseudo ne route vers la fiche publique que s'il correspond encore à un ami. */
 internal fun profileIdIfFriend(userId: String?, friendIds: Set<String>): String? =
     userId?.takeIf(friendIds::contains)
 
 private const val MENTION_PROFILE_TAG = "friend-profile"
 
-/**
- * Construit le texte affiché et annote uniquement les mentions d'amis acceptés.
- * Fonction sans état Compose afin de tester précisément la zone cliquable.
- */
 internal fun commentBodyAnnotated(
     comment: FlowerCommentDto,
     friendIds: Set<String>,
@@ -1022,7 +1070,6 @@ internal fun commentBodyAnnotated(
     }
 }
 
-/** Identifiant du profil ami annoté à la position touchée, sinon `null`. */
 internal fun mentionedFriendAt(body: AnnotatedString, offset: Int): String? =
     body.getStringAnnotations(
         tag = MENTION_PROFILE_TAG,
@@ -1030,12 +1077,6 @@ internal fun mentionedFriendAt(body: AnnotatedString, offset: Int): String? =
         end = offset,
     ).firstOrNull()?.item
 
-/**
- * Transformation visuelle du champ de saisie : affiche chaque mention encodée
- * `@[userId]` en `@Nom` (coloré) tout en conservant le texte BRUT comme valeur
- * réelle. Les mentions sont « atomiques » : le curseur ne se pose qu'à leurs
- * bornes (une position intérieure est ramenée à la fin du token).
- */
 private class MentionVisualTransformation(
     private val nameById: Map<String, String>,
     private val mentionColor: Color,
@@ -1106,7 +1147,6 @@ private class MentionVisualTransformation(
     }
 }
 
-/** Ancienneté lisible d'un horodatage ISO-8601 (« à l'instant », « il y a 3 h »). */
 private fun relativeTime(iso: String): String {
     val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""
     val now = Instant.now()

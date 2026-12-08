@@ -14,7 +14,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser } from '../auth/jwt.strategy';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { ProposeSpeciesDto } from './dto/proposal.dto';
+import { AcceptProposalDto, ProposeSpeciesDto } from './dto/proposal.dto';
 import { ProposalsService } from './proposals.service';
 
 @ApiTags('proposals')
@@ -31,7 +31,7 @@ export class ProposalsController {
     @Param('id', ParseUUIDPipe) flowerId: string,
     @Body() dto: ProposeSpeciesDto,
   ) {
-    return this.proposals.propose(user.userId, flowerId, dto.species);
+    return this.proposals.propose(user.userId, flowerId, dto);
   }
 
   /** Le propriétaire liste les propositions reçues. */
@@ -50,8 +50,14 @@ export class ProposalsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) flowerId: string,
     @Param('proposalId', ParseUUIDPipe) proposalId: string,
+    @Body() dto?: AcceptProposalDto,
   ) {
-    return this.proposals.accept(user.userId, flowerId, proposalId);
+    return this.proposals.accept(
+      user.userId,
+      flowerId,
+      proposalId,
+      dto?.encryptedPayload,
+    );
   }
 
   /** Le propriétaire remercie l'auteur d'une proposition (« Merci 🌸 » en un tap). */

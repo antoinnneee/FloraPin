@@ -70,6 +70,25 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAU
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
 -- Avatar (TÂCHE 5.1) : clé de l'objet image WebP sur MinIO ; NULL = pas d'avatar.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_key TEXT;
+-- Suspension administrative (modération UGC).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+
+-- =====================================================================
+-- Coffre de clés E2EE utilisateur (clé privée EC P-256 doublement enveloppée)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS user_keys (
+    user_id                          UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    key_version                      INTEGER NOT NULL DEFAULT 1,
+    public_key                       TEXT NOT NULL,
+    encrypted_private_key_by_password TEXT NOT NULL,
+    password_salt                    TEXT NOT NULL,
+    password_kdf_iterations          INTEGER NOT NULL DEFAULT 200000,
+    encrypted_private_key_by_recovery TEXT NOT NULL,
+    recovery_salt                    TEXT NOT NULL,
+    recovery_kdf_iterations          INTEGER NOT NULL DEFAULT 200000,
+    created_at                       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at                       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- =====================================================================
 -- Refresh tokens (rotation — NODE-17)
@@ -184,6 +203,25 @@ ALTER TABLE flowers ADD COLUMN IF NOT EXISTS feed_include_gps BOOLEAN
     NOT NULL DEFAULT true;                                                         -- NODE-136
 ALTER TABLE flowers ADD COLUMN IF NOT EXISTS thumbnail_key TEXT;                   -- preview WebP
 ALTER TABLE flowers ADD COLUMN IF NOT EXISTS client_id TEXT;                        -- idempotence sync push (NODE-19)
+-- E2EE v1 : 0 = historique en clair, 1 = contenu + GPS + médias chiffrés côté client.
+ALTER TABLE flowers ADD COLUMN IF NOT EXISTS encryption_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE flowers ADD COLUMN IF NOT EXISTS encrypted_payload TEXT;
+ALTER TABLE flowers ADD COLUMN IF NOT EXISTS encrypted_gps TEXT;
+
+-- =====================================================================
+-- Clés E2EE par fleur et destinataire (ECIES-P256)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS flower_keys (
+    flower_id           UUID NOT NULL REFERENCES flowers(id) ON DELETE CASCADE,
+    recipient_user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    wrapped_content_key TEXT NOT NULL,
+    wrapped_gps_key     TEXT,
+    key_version         INTEGER NOT NULL DEFAULT 1,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (flower_id, recipient_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_flower_keys_recipient ON flower_keys(recipient_user_id);
 
 -- Index (après les ALTER : toutes les colonnes ciblées existent désormais).
 -- Requêtes géo (ST_DWithin, bbox) : index GiST sur la position.
@@ -426,6 +464,8 @@ CREATE INDEX IF NOT EXISTS idx_species_proposals_flower ON species_proposals(flo
 -- proposition. Horodatage nullable — sa présence rend le merci idempotent (un
 -- seul merci par proposition). Idempotent pour les bases déjà créées.
 ALTER TABLE species_proposals ADD COLUMN IF NOT EXISTS thanked_at TIMESTAMPTZ;
+ALTER TABLE species_proposals ADD COLUMN IF NOT EXISTS encryption_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE species_proposals ADD COLUMN IF NOT EXISTS encrypted_species TEXT;
 
 -- =====================================================================
 -- Cœurs sur les fleurs (NODE-139)
@@ -470,6 +510,8 @@ ALTER TABLE flower_comments
 CREATE INDEX IF NOT EXISTS idx_flower_comments_flower ON flower_comments(flower_id);
 -- Récupération des réponses d'un commentaire racine.
 CREATE INDEX IF NOT EXISTS idx_flower_comments_reply_to ON flower_comments(reply_to_id);
+ALTER TABLE flower_comments ADD COLUMN IF NOT EXISTS encryption_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE flower_comments ADD COLUMN IF NOT EXISTS encrypted_body TEXT;
 
 -- =====================================================================
 -- Notifications in-app (NODE-23)
@@ -518,6 +560,26 @@ CREATE TABLE IF NOT EXISTS client_logs (
 );
 ALTER TABLE client_logs ADD COLUMN IF NOT EXISTS message TEXT;
 CREATE INDEX IF NOT EXISTS idx_client_logs_user ON client_logs(user_id);
+
+-- =====================================================================
+-- Signalements UGC & modération Zero-Knowledge
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS abuse_reports (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reporter_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_type           TEXT NOT NULL CHECK (target_type IN ('flower', 'comment', 'user')),
+    flower_id             UUID REFERENCES flowers(id) ON DELETE SET NULL,
+    comment_id            UUID REFERENCES flower_comments(id) ON DELETE SET NULL,
+    reason                TEXT NOT NULL CHECK (reason IN ('inappropriate', 'harassment', 'spam', 'illegal', 'other')),
+    details               TEXT NOT NULL DEFAULT '',
+    disclosed_content_key TEXT,
+    status                TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
+    resolution_note       TEXT,
+    resolved_at           TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_abuse_reports_status ON abuse_reports(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_client_logs_created ON client_logs(created_at DESC);
 
 -- =====================================================================

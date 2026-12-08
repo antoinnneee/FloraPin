@@ -1,8 +1,13 @@
 package com.florapin.app.data
 
+import com.florapin.app.crypto.CryptoEngine
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.IdentityKeyPair
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.network.dto.CreateFlowerRequest
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.PushItem
+import com.florapin.app.network.dto.UpdateFlowerRequest
 import java.time.Instant
 
 /** Conversions entre l'entité Room locale et les DTOs de l'API. */
@@ -39,52 +44,179 @@ fun FlowerEntity.toPushItem(): PushItem = PushItem(
 )
 
 /**
+ * Construit un élément de push chiffré E2EE v1 si [keyPair] est disponible, et
+ * renvoie l'entité locale enrichie des clés symétriques à persister dans Room.
+ */
+fun FlowerEntity.toEncryptedPushItem(keyPair: IdentityKeyPair?): Pair<PushItem, FlowerEntity> {
+    if (keyPair == null) return toPushItem() to this
+
+    val contentKey = contentKeyB64
+        ?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { CryptoEngine.decodeBase64(it) }.getOrNull() }
+        ?: CryptoEngine.generateAesKey()
+    val contentKeyStr = CryptoEngine.encodeBase64(contentKey)
+    val encryptedPayload = FlowerCryptoMapper.encryptMeta(notes, species, tags, contentKey)
+    val wrappedContentKey = CryptoEngine.wrapKey(contentKey, keyPair.publicKeyB64)
+
+    var gpsKeyStr = gpsKeyB64
+    var encryptedGps: String? = null
+    var wrappedGpsKey: String? = null
+    val lat = latitude
+    val lon = longitude
+    if (lat != null && lon != null) {
+        val gpsKey = gpsKeyStr
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { CryptoEngine.decodeBase64(it) }.getOrNull() }
+            ?: CryptoEngine.generateAesKey()
+        gpsKeyStr = CryptoEngine.encodeBase64(gpsKey)
+        encryptedGps = FlowerCryptoMapper.encryptGps(lat, lon, accuracyMeters?.toDouble(), gpsKey)
+        wrappedGpsKey = CryptoEngine.wrapKey(gpsKey, keyPair.publicKeyB64)
+    }
+
+    val updatedEntity = copy(
+        encryptionVersion = 1,
+        contentKeyB64 = contentKeyStr,
+        gpsKeyB64 = gpsKeyStr,
+    )
+    val item = PushItem(
+        localId = id.toString(),
+        takenAt = createdAt.toIso(),
+        latitude = null,
+        longitude = null,
+        accuracyM = null,
+        notes = "",
+        visibility = visibility,
+        feedIncludeGps = feedIncludeGps,
+        species = null,
+        tags = emptyList(),
+        encryptionVersion = 1,
+        encryptedPayload = encryptedPayload,
+        encryptedGps = encryptedGps,
+        wrappedContentKey = wrappedContentKey,
+        wrappedGpsKey = wrappedGpsKey,
+    )
+    return item to updatedEntity
+}
+
+/** Requête PATCH pour mettre à jour une fleur (chiffrée v1 ou en clair v0). */
+fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest {
+    val keyStr = contentKeyB64?.takeIf { it.isNotBlank() }
+    if (encryptionVersion == 1 && keyStr != null) {
+        val contentKey = runCatching { CryptoEngine.decodeBase64(keyStr) }.getOrNull()
+        if (contentKey != null) {
+            val encryptedPayload = FlowerCryptoMapper.encryptMeta(notes, species, tags, contentKey)
+            var encryptedGps: String? = null
+            var wrappedGpsKey: String? = null
+            val lat = latitude
+            val lon = longitude
+            if (lat != null && lon != null) {
+                val gpsKey = gpsKeyB64
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { runCatching { CryptoEngine.decodeBase64(it) }.getOrNull() }
+                    ?: CryptoEngine.generateAesKey()
+                encryptedGps = FlowerCryptoMapper.encryptGps(lat, lon, accuracyMeters?.toDouble(), gpsKey)
+                if (gpsKeyB64.isNullOrBlank() && keyPair != null) {
+                    wrappedGpsKey = CryptoEngine.wrapKey(gpsKey, keyPair.publicKeyB64)
+                }
+            }
+            return UpdateFlowerRequest(
+                visibility = visibility,
+                feedIncludeGps = feedIncludeGps,
+                speciesId = speciesId,
+                encryptionVersion = 1,
+                encryptedPayload = encryptedPayload,
+                encryptedGps = encryptedGps,
+                wrappedGpsKey = wrappedGpsKey,
+            )
+        }
+    }
+    return UpdateFlowerRequest(
+        notes = notes,
+        visibility = visibility,
+        feedIncludeGps = feedIncludeGps,
+        species = species,
+        speciesId = speciesId,
+        tags = tags,
+    )
+}
+
+/** Enregistre les clés locales de la fleur dans [MediaKeyRegistry] si disponibles. */
+fun FlowerEntity.registerLocalKeys() {
+    val sid = serverId ?: return
+    val keyStr = contentKeyB64?.takeIf { it.isNotBlank() } ?: return
+    if (encryptionVersion != 1) return
+    val contentKey = runCatching { CryptoEngine.decodeBase64(keyStr) }.getOrNull() ?: return
+    val gpsKey = gpsKeyB64?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { CryptoEngine.decodeBase64(it) }.getOrNull() }
+    MediaKeyRegistry.registerFlowerKeys(
+        flowerId = sid,
+        contentKey = contentKey,
+        gpsKey = gpsKey,
+        urls = listOf(remoteImageUrl, remoteThumbnailUrl),
+    )
+}
+
+/**
  * Applique l'état serveur à une ligne locale existante (réconciliation) :
  * conserve l'id local et le chemin image, marque comme synchronisée.
  */
-fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity = local.copy(
-    serverId = id,
-    notes = notes,
-    latitude = latitude ?: local.latitude,
-    longitude = longitude ?: local.longitude,
-    accuracyMeters = accuracyM?.toFloat() ?: local.accuracyMeters,
-    updatedAt = updatedAt.isoToEpochMillis(),
-    syncState = SyncState.SYNCED.name,
-    remoteImageUrl = imageUrl,
-    remoteThumbnailUrl = thumbnailUrl,
-    species = species ?: local.species,
-    speciesId = speciesId ?: local.speciesId,
-    speciesScientificName = speciesRef?.scientificName ?: local.speciesScientificName,
-    speciesCommonName = speciesRef?.commonName ?: local.speciesCommonName,
-    tags = tags.ifEmpty { local.tags },
-    visibility = visibility,
-    feedIncludeGps = feedIncludeGps,
-    ownerId = ownerId,
-)
+fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity {
+    val registryContentKey = MediaKeyRegistry.contentKeyB64ForFlower(id)
+    val registryGpsKey = MediaKeyRegistry.gpsKeyForFlower(id)?.let { CryptoEngine.encodeBase64(it) }
+    return local.copy(
+        serverId = id,
+        notes = notes,
+        latitude = latitude ?: local.latitude,
+        longitude = longitude ?: local.longitude,
+        accuracyMeters = accuracyM?.toFloat() ?: local.accuracyMeters,
+        updatedAt = updatedAt.isoToEpochMillis(),
+        syncState = SyncState.SYNCED.name,
+        remoteImageUrl = imageUrl,
+        remoteThumbnailUrl = thumbnailUrl,
+        species = species ?: local.species,
+        speciesId = speciesId ?: local.speciesId,
+        speciesScientificName = speciesRef?.scientificName ?: local.speciesScientificName,
+        speciesCommonName = speciesRef?.commonName ?: local.speciesCommonName,
+        tags = tags.ifEmpty { local.tags },
+        visibility = visibility,
+        feedIncludeGps = feedIncludeGps,
+        ownerId = ownerId,
+        encryptionVersion = if (encryptionVersion > 0) encryptionVersion else local.encryptionVersion,
+        contentKeyB64 = registryContentKey ?: local.contentKeyB64,
+        gpsKeyB64 = registryGpsKey ?: local.gpsKeyB64,
+    )
+}
 
 /**
  * Crée une entité locale à partir d'une fleur serveur (ex. fleur d'un autre
  * appareil reçue par sync). `imagePath` est vide tant que l'image n'est pas
  * téléchargée ; l'`imageUrl` présignée sert à l'affichage distant.
  */
-fun FlowerDto.toEntity(imagePath: String = ""): FlowerEntity = FlowerEntity(
-    imagePath = imagePath,
-    latitude = latitude,
-    longitude = longitude,
-    accuracyMeters = accuracyM?.toFloat(),
-    createdAt = takenAt.isoToEpochMillis(),
-    notes = notes,
-    serverId = id,
-    syncState = SyncState.SYNCED.name,
-    updatedAt = updatedAt.isoToEpochMillis(),
-    remoteImageUrl = imageUrl,
-    remoteThumbnailUrl = thumbnailUrl,
-    species = species,
-    speciesId = speciesId,
-    speciesScientificName = speciesRef?.scientificName,
-    speciesCommonName = speciesRef?.commonName,
-    tags = tags,
-    visibility = visibility,
-    feedIncludeGps = feedIncludeGps,
-    ownerId = ownerId,
-)
+fun FlowerDto.toEntity(imagePath: String = ""): FlowerEntity {
+    val registryContentKey = MediaKeyRegistry.contentKeyB64ForFlower(id)
+    val registryGpsKey = MediaKeyRegistry.gpsKeyForFlower(id)?.let { CryptoEngine.encodeBase64(it) }
+    return FlowerEntity(
+        imagePath = imagePath,
+        latitude = latitude,
+        longitude = longitude,
+        accuracyMeters = accuracyM?.toFloat(),
+        createdAt = takenAt.isoToEpochMillis(),
+        notes = notes,
+        serverId = id,
+        syncState = SyncState.SYNCED.name,
+        updatedAt = updatedAt.isoToEpochMillis(),
+        remoteImageUrl = imageUrl,
+        remoteThumbnailUrl = thumbnailUrl,
+        species = species,
+        speciesId = speciesId,
+        speciesScientificName = speciesRef?.scientificName,
+        speciesCommonName = speciesRef?.commonName,
+        tags = tags,
+        visibility = visibility,
+        feedIncludeGps = feedIncludeGps,
+        ownerId = ownerId,
+        encryptionVersion = encryptionVersion,
+        contentKeyB64 = registryContentKey,
+        gpsKeyB64 = registryGpsKey,
+    )
+}

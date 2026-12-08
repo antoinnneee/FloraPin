@@ -106,6 +106,7 @@ describe('GroupsService', () => {
     };
     const friendships = {
       acceptedBetween: async () => (friendsBetween ? { id: 'f' } : null),
+      isBlockedBetween: async () => false,
     };
     const notifications = {
       createSafe: async (userId: string, type: string) => {

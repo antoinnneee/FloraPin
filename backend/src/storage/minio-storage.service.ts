@@ -30,6 +30,7 @@ export interface ObjectStorageClient {
     size?: number,
     metaData?: Record<string, string>,
   ): Promise<unknown>;
+  getObject?: (bucket: string, key: string) => Promise<NodeJS.ReadableStream>;
   bucketExists(bucket: string): Promise<boolean>;
   makeBucket(bucket: string, region?: string): Promise<void>;
   removeObject(bucket: string, key: string): Promise<void>;
@@ -143,6 +144,18 @@ export class MinioStorageService
       key,
       this.downloadExpiresIn,
     );
+  }
+
+  async getObject(key: string): Promise<Buffer> {
+    if (!this.client.getObject) {
+      throw new Error('Lecture directe indisponible sur ce client stockage.');
+    }
+    const stream = await this.client.getObject(this.bucket, key);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
   }
 
   async delete(key: string): Promise<void> {

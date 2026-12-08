@@ -37,6 +37,9 @@ export class User {
   @Column({ name: 'avatar_key', type: 'text', nullable: true })
   avatarKey: string | null;
 
+  @Column({ name: 'suspended_at', type: 'timestamptz', nullable: true })
+  suspendedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

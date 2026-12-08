@@ -18,6 +18,22 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 
 ## En préparation
 
+### Nouveau
+- **Vos photos, notes, localisations et échanges entre amis sont désormais chiffrés de bout en bout.** Seuls vous et les amis avec qui vous partagez une fleur pouvez la voir et la lire — même le serveur ne peut plus y accéder.
+- **Une clé de récupération personnelle protège votre accès.** À l'ouverture du coffre chiffré, un code unique vous permet de retrouver toutes vos fleurs sur un nouveau téléphone, sur votre ordinateur ou après un changement de mot de passe.
+- **Vous pouvez désormais signaler un contenu ou bloquer un utilisateur.** Depuis les publications partagées, les commentaires ou le profil d'un ami, un menu permet de bloquer quelqu'un en un geste (et de gérer vos comptes bloqués) ou d'envoyer un signalement vérifiable par la modération.
+- **Les conditions générales d'utilisation sont disponibles** sur le site et à accepter lors de la création d'un compte.
+
+### Amélioré
+- **Le compagnon Windows passe en version 1.1.0** pour prendre en charge le chiffrement de bout en bout des photos, notes et commentaires.
+- **La réinitialisation de mot de passe se fait maintenant par demande email.**
+  Depuis « Mot de passe oublié », vous pouvez envoyer directement un email
+  prérempli au support, puis saisir dans l'application le code à usage unique
+  reçu en réponse pour choisir un nouveau mot de passe.
+- **L'écran de profil est plus clair.** La mention temporaire de vérification
+  d'email indisponible a été retirée tant que les emails automatiques ne sont
+  pas activés.
+
 ## Version 1.25.0 — 28 juillet 2026
 
 ### Nouveau

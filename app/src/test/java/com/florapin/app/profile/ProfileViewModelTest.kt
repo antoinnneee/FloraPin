@@ -108,7 +108,7 @@ private class FakeIdentificationApi(
     ) = throw NotImplementedError()
     override suspend fun listProposals(flowerId: String) =
         emptyList<com.florapin.app.network.dto.SpeciesProposalDto>()
-    override suspend fun acceptProposal(flowerId: String, proposalId: String) =
+    override suspend fun acceptProposal(flowerId: String, proposalId: String, body: com.florapin.app.network.dto.AcceptProposalRequest) =
         throw NotImplementedError()
     override suspend fun thankProposal(flowerId: String, proposalId: String) =
         throw NotImplementedError()

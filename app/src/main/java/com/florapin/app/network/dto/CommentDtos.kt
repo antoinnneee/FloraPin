@@ -7,18 +7,24 @@ import com.squareup.moshi.JsonClass
 /** Corps de POST flowers/{id}/comments : un commentaire libre. */
 @JsonClass(generateAdapter = true)
 data class CreateCommentRequest(
-    val body: String,
+    val body: String? = null,
     /**
      * Réponse citée : id du commentaire auquel on répond, `null` au premier
      * niveau. Le serveur aplatit vers la racine (fil à un seul niveau).
      */
     val replyToId: String? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedBody: String? = null,
+    val mentionedUserIds: List<String>? = null,
 )
 
 /** Corps de PATCH flowers/{id}/comments/{commentId} : le nouveau texte. */
 @JsonClass(generateAdapter = true)
 data class UpdateCommentRequest(
-    val body: String,
+    val body: String? = null,
+    val encryptionVersion: Int? = null,
+    val encryptedBody: String? = null,
+    val mentionedUserIds: List<String>? = null,
 )
 
 /** Commentaire renvoyé par l'API, enrichi du nom de l'auteur. */
@@ -49,6 +55,10 @@ data class FlowerCommentDto(
      * pas la mention, le nom est simplement re-résolu à chaque lecture (TÂCHE 1.7).
      */
     val mentions: List<CommentMentionDto> = emptyList(),
+    val encryptionVersion: Int = 0,
+    val encryptedBody: String? = null,
+    val replyToEncryptionVersion: Int? = null,
+    val replyToEncryptedBody: String? = null,
 )
 
 /** Une mention résolue : identifiant encodé dans le corps + nom d'affichage. */

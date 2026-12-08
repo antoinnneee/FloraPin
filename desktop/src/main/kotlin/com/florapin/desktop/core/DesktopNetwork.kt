@@ -3,6 +3,7 @@ package com.florapin.desktop.core
 import com.florapin.app.network.api.AlbumsApi
 import com.florapin.app.network.api.AuthApi
 import com.florapin.app.network.api.CommentsApi
+import com.florapin.app.network.api.CryptoApi
 import com.florapin.app.network.api.FeedApi
 import com.florapin.app.network.api.FlowersApi
 import com.florapin.app.network.api.FriendshipsApi
@@ -11,6 +12,7 @@ import com.florapin.app.network.api.IdentificationApi
 import com.florapin.app.network.api.LikesApi
 import com.florapin.app.network.api.NotificationsApi
 import com.florapin.app.network.api.PhotosApi
+import com.florapin.app.network.api.ReportsApi
 import com.florapin.app.network.api.SharesApi
 import com.florapin.app.network.api.SpeciesApi
 import com.florapin.app.network.auth.AuthInterceptor
@@ -44,6 +46,8 @@ class CompanionApis(
     val likes: LikesApi,
     val comments: CommentsApi,
     val notifications: NotificationsApi,
+    val crypto: CryptoApi,
+    val reports: ReportsApi,
 )
 
 /**
@@ -124,11 +128,13 @@ object DesktopNetwork {
             likes = retrofit.create(LikesApi::class.java),
             comments = retrofit.create(CommentsApi::class.java),
             notifications = retrofit.create(NotificationsApi::class.java),
+            crypto = retrofit.create(CryptoApi::class.java),
+            reports = retrofit.create(ReportsApi::class.java),
         )
     }
 
     fun sessionManager(apis: CompanionApis, tokenStore: TokenStore): SessionManager =
-        SessionManager(apis.auth, tokenStore, localData = null)
+        SessionManager(apis.auth, tokenStore, localData = null, cryptoApi = apis.crypto)
 
     private fun retrofit(baseUrl: String, client: OkHttpClient, moshi: Moshi): Retrofit =
         Retrofit.Builder()

@@ -13,17 +13,27 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.florapin.app.moderation.ReportDialog
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.FriendProfileDto
 import com.florapin.app.network.dto.previewPhotoUrls
@@ -43,12 +54,6 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Profil d'un ami (TÂCHE 5.7) : identité, ancienneté (« Amis depuis mai 2026 »),
- * amis en commun, espèces communes et fleurs de l'ami visibles par moi. Tout
- * provient de l'endpoint public limité `GET /users/:id/profile` : le serveur ne
- * renvoie que ce qui m'est déjà accessible, jamais les stats privées de l'ami.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FriendProfileScreen(
@@ -64,6 +69,53 @@ fun FriendProfileScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val profile = state.profile
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showBlockConfirm by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+
+    if (showReportDialog) {
+        ReportDialog(
+            targetType = "user",
+            targetLabel = profile?.displayName?.ifBlank { "cet utilisateur" } ?: "cet utilisateur",
+            targetUserId = userId,
+            onDismiss = { showReportDialog = false },
+            onReported = { alsoBlocked ->
+                showReportDialog = false
+                if (alsoBlocked) {
+                    FriendshipEvents.notifyChanged()
+                    onBack()
+                }
+            },
+        )
+    }
+
+    if (showBlockConfirm) {
+        val name = profile?.displayName?.ifBlank { "cet utilisateur" } ?: "cet utilisateur"
+        AlertDialog(
+            onDismissRequest = { if (!state.blocking) showBlockConfirm = false },
+            title = { Text("Bloquer $name ?") },
+            text = {
+                Text("Vous ne verrez plus ses publications ni ses commentaires, et vos partages mutuels seront révoqués.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBlockConfirm = false
+                        viewModel.blockUser(onBack)
+                    },
+                    enabled = !state.blocking,
+                ) {
+                    Text("Bloquer", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBlockConfirm = false },
+                    enabled = !state.blocking,
+                ) { Text("Annuler") }
+            },
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -73,6 +125,30 @@ fun FriendProfileScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         EmojiIcon("←", contentDescription = "Retour")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Modération")
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Signaler") },
+                            onClick = {
+                                menuExpanded = false
+                                showReportDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Bloquer", color = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                menuExpanded = false
+                                showBlockConfirm = true
+                            },
+                        )
                     }
                 },
             )
@@ -178,7 +254,6 @@ private fun ProfileHeader(profile: FriendProfileDto) {
     }
 }
 
-/** Bandeau de statistiques visibles : amis en commun, fleurs visibles, espèces communes. */
 @Composable
 private fun StatsRow(profile: FriendProfileDto) {
     Row(
@@ -243,8 +318,6 @@ private fun FlowerThumbnail(flower: FlowerDto) {
     )
 }
 
-
-/** Formate une date ISO8601 en « mois année » français (ex. « mai 2026 »). */
 private fun formatMonthYear(iso: String): String {
     val parsed = runCatching { OffsetDateTime.parse(iso) }.getOrNull()
         ?: return "récemment"

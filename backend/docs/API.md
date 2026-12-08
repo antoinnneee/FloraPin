@@ -256,12 +256,6 @@ Un ami propose une espèce pour une fleur partagée ; le propriétaire arbitre.
 | DELETE  | `/flowers/:id/proposals/:proposalId`      | `204` — le propriétaire refuse (proposition retirée) |
 | GET     | `/me/proposal-stats`                      | `{ acceptedProposals }` — nb de mes propositions acceptées par des amis |
 
-## Identification par image (`/flowers/:id/identify`)
-
-| Méthode | Chemin                  | Description |
-|---------|-------------------------|-------------|
-| POST    | `/flowers/:id/identify` | `200 { flowerId, suggestions }` — suggestions d'espèce (Pl@ntNet), **propriétaire seul** |
-
 ## Demandes d'identification collaborative (NODE-133)
 
 | Méthode | Chemin                                   | Description |

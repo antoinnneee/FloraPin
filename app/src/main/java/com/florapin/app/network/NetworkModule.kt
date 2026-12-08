@@ -5,6 +5,7 @@ import com.florapin.app.network.api.AlbumsApi
 import com.florapin.app.network.api.AuthApi
 import com.florapin.app.network.api.BadgesApi
 import com.florapin.app.network.api.CommentsApi
+import com.florapin.app.network.api.CryptoApi
 import com.florapin.app.network.api.DiagnosticsApi
 import com.florapin.app.network.api.FeedApi
 import com.florapin.app.network.api.FlowersApi
@@ -15,6 +16,7 @@ import com.florapin.app.network.api.LikesApi
 import com.florapin.app.network.api.NotificationsApi
 import com.florapin.app.network.api.PhotosApi
 import com.florapin.app.network.api.PushApi
+import com.florapin.app.network.api.ReportsApi
 import com.florapin.app.network.api.SharesApi
 import com.florapin.app.network.api.SpeciesApi
 import com.florapin.app.network.api.SyncApi
@@ -49,6 +51,8 @@ class FloraApis(
     val diagnostics: DiagnosticsApi,
     val notifications: NotificationsApi,
     val badges: BadgesApi,
+    val crypto: CryptoApi,
+    val reports: ReportsApi,
 )
 
 /**
@@ -96,6 +100,8 @@ object NetworkModule {
         diagnostics = retrofit.create(DiagnosticsApi::class.java),
         notifications = retrofit.create(NotificationsApi::class.java),
         badges = retrofit.create(BadgesApi::class.java),
+        crypto = retrofit.create(CryptoApi::class.java),
+        reports = retrofit.create(ReportsApi::class.java),
     )
 
     /**
@@ -112,19 +118,7 @@ object NetworkModule {
      * éviter toute récursion.
      *
      * Renvoie une instance **unique et partagée** : un seul OkHttpClient — donc
-     * un seul [TokenAuthenticator] et un seul verrou — pour toute l'app. Sans ce
-     * partage, chaque ViewModel (et le SyncWorker) créait son propre client ;
-     * quand l'access token expirait, deux clients pouvaient rafraîchir EN
-     * PARALLÈLE le même refresh token. La rotation en révoque un : le second
-     * refresh recevait alors 401 → purge de session → 401 sur l'écran (bug du
-     * feed « Partagées avec moi »). Avec un client unique, les refresh se
-     * sérialisent et les 401 concurrents rejouent avec le token déjà rafraîchi.
-     * (OkHttpClient est explicitement conçu pour être partagé.)
-     *
-     * Tous les appelants passent un [EncryptedTokenStore] adossé aux mêmes
-     * SharedPreferences : réutiliser le premier est donc cohérent. L'intercepteur
-     * et l'authenticator relisent le store à chaque requête, l'instance reste
-     * donc valide au travers des cycles login/logout.
+     * un seul [TokenAuthenticator] et un seul verrou — pour toute l'app.
      */
     fun createAuthenticated(
         tokenStore: TokenStore,
@@ -164,7 +158,7 @@ object NetworkModule {
         apis: FloraApis,
         tokenStore: TokenStore,
         localData: SessionDataCleaner? = null,
-    ): SessionManager = SessionManager(apis.auth, tokenStore, localData)
+    ): SessionManager = SessionManager(apis.auth, tokenStore, localData, apis.crypto)
 
     private fun loggingInterceptor(): HttpLoggingInterceptor =
         HttpLoggingInterceptor().apply {

@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +53,7 @@ fun ResetPasswordScreen(
 
     // Quand le serveur confirme le reset, on revient à Login.
     val currentOnResetDone by rememberUpdatedState(onResetDone)
-    androidx.compose.runtime.LaunchedEffect(resetDone) {
+    LaunchedEffect(resetDone) {
         if (resetDone) currentOnResetDone()
     }
 
@@ -56,12 +61,19 @@ fun ResetPasswordScreen(
         modifier = modifier
             .fillMaxSize()
             .systemBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Text("Nouveau mot de passe", style = MaterialTheme.typography.headlineMedium)
 
-        // Le token est généralement prérempli depuis le lien ; éditable au cas où.
+        Text(
+            "Collez le code reçu par email et choisissez votre nouveau mot de passe.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        // Le token est généralement prérempli depuis le lien ou collé depuis l'email.
         OutlinedTextField(
             value = token,
             onValueChange = { token = it },
@@ -97,7 +109,7 @@ fun ResetPasswordScreen(
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.padding(end = 8.dp),
+                    modifier = Modifier.padding(end = 8.dp).size(18.dp),
                     strokeWidth = 2.dp,
                 )
             }

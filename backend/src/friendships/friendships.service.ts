@@ -4,11 +4,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { Repository } from 'typeorm';
+import { CryptoService } from '../crypto/crypto.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { Share } from '../shares/share.entity';
 import { UsersService } from '../users/users.service';
 import { Friendship } from './friendship.entity';
 
@@ -25,6 +28,13 @@ export interface FriendshipResponse {
   createdAt: Date;
 }
 
+export interface BlockedUserResponse {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  blockedAt: Date;
+}
+
 @Injectable()
 export class FriendshipsService {
   constructor(
@@ -32,6 +42,10 @@ export class FriendshipsService {
     private readonly friendships: Repository<Friendship>,
     private readonly users: UsersService,
     private readonly notifications: NotificationsService,
+    @Optional()
+    @InjectRepository(Share)
+    private readonly shares?: Repository<Share>,
+    @Optional() private readonly crypto?: CryptoService,
   ) {}
 
   /** Invite par email : résout l'utilisateur puis délègue à request(). */
@@ -40,11 +54,7 @@ export class FriendshipsService {
     email: string,
   ): Promise<FriendshipResponse> {
     const addressee = await this.users.findByEmail(email);
-    if (!addressee) {
-      // Anti-énumération (I3) : on ne révèle pas l'inexistence du compte via un
-      // 404. Réponse synthétique de même forme que le cas nominal (le client
-      // Android parse le corps puis rafraîchit la liste : la « demande » fantôme
-      // n'y apparaît jamais). Aucune ligne créée, aucune notification.
+    if (!addressee || (await this.isBlockedBetween(requesterId, addressee.id))) {
       return {
         id: randomUUID(),
         status: 'pending',
@@ -62,17 +72,7 @@ export class FriendshipsService {
   }
 
   /**
-   * Ajout d'ami par QR code (TÂCHE 4.5) : le demandeur a scanné le QR de
-   * l'`addresseeId` (son UUID, jamais son email — vie privée).
-   *
-   * Sémantique idempotente + acceptation croisée, pour survivre au cas où
-   * chacun scanne le QR de l'autre (la contrainte unique `(requesterId,
-   * addresseeId)` interdit de créer un second `pending` symétrique) :
-   *  - déjà amis → renvoie la relation telle quelle (pas de 409) ;
-   *  - demande déjà envoyée par moi → renvoie la mienne (re-scan sans effet) ;
-   *  - demande en attente reçue de l'autre (il m'a déjà demandé) → mon scan vaut
-   *    consentement : on accepte automatiquement au lieu d'échouer ;
-   *  - sinon → nouvelle demande `pending`.
+   * Ajout d'ami par QR code (TÂCHE 4.5) : refuse si bloqué dans un sens ou l'autre.
    */
   async requestById(
     requesterId: string,
@@ -88,15 +88,15 @@ export class FriendshipsService {
 
     const existing = await this.findBetween(requesterId, addresseeId);
     if (existing) {
-      // Déjà amis, ou demande déjà émise par moi : idempotent, aucun changement.
+      if (existing.status === 'blocked') {
+        throw new ForbiddenException('Relation bloquée.');
+      }
       if (
         existing.status === 'accepted' ||
         existing.requesterId === requesterId
       ) {
         return this.toResponse(existing, requesterId);
       }
-      // L'autre m'avait déjà envoyé une demande et je scanne son QR :
-      // acceptation croisée (consentement mutuel).
       existing.status = 'accepted';
       const saved = await this.friendships.save(existing);
       await this.notifications.createSafe(
@@ -131,13 +131,15 @@ export class FriendshipsService {
     }
     const existing = await this.findBetween(requesterId, addresseeId);
     if (existing) {
+      if (existing.status === 'blocked') {
+        throw new ForbiddenException('Relation bloquée.');
+      }
       throw new ConflictException('Une relation existe déjà.');
     }
 
     const saved = await this.friendships.save(
       this.friendships.create({ requesterId, addresseeId, status: 'pending' }),
     );
-    // Best-effort : la demande est créée, un échec de notification ne doit pas 500.
     await this.notifications.createSafe(addresseeId, 'friend_request', {
       friendshipId: saved.id,
       fromUserId: requesterId,
@@ -159,7 +161,6 @@ export class FriendshipsService {
     }
     friendship.status = 'accepted';
     const saved = await this.friendships.save(friendship);
-    // Best-effort : l'amitié est acceptée, un échec de notification ne doit pas 500.
     await this.notifications.createSafe(
       friendship.requesterId,
       'friend_accepted',
@@ -168,7 +169,7 @@ export class FriendshipsService {
     return this.toResponse(saved, userId);
   }
 
-  /** Refuse / annule / supprime une relation impliquant l'utilisateur. */
+  /** Refuse / annule / supprime une relation et révoque partages + clés E2EE. */
   async remove(userId: string, id: string): Promise<void> {
     const friendship = await this.friendships.findOne({ where: { id } });
     if (!friendship) {
@@ -180,16 +181,123 @@ export class FriendshipsService {
     ) {
       throw new ForbiddenException('Relation non autorisée.');
     }
+    const otherId =
+      friendship.requesterId === userId
+        ? friendship.addresseeId
+        : friendship.requesterId;
     await this.friendships.remove(friendship);
+    await this.purgeBetween(userId, otherId);
   }
 
-  /** Liste les relations de l'utilisateur (entrantes et sortantes). */
+  /** Bloque un utilisateur : supprime amitié, partages et clés E2EE dans les deux sens. */
+  async block(blockerId: string, targetUserId: string): Promise<void> {
+    if (blockerId === targetUserId) {
+      throw new BadRequestException('Impossible de se bloquer soi-même.');
+    }
+    const target = await this.users.findById(targetUserId);
+    if (!target) {
+      throw new NotFoundException('Utilisateur introuvable.');
+    }
+
+    const existingAll = await this.friendships.find({
+      where: [
+        { requesterId: blockerId, addresseeId: targetUserId },
+        { requesterId: targetUserId, addresseeId: blockerId },
+      ],
+    });
+    for (const rel of existingAll) {
+      if (rel.requesterId !== blockerId || rel.status !== 'blocked') {
+        await this.friendships.remove(rel);
+      }
+    }
+    const alreadyBlocked = existingAll.find(
+      (r) => r.requesterId === blockerId && r.status === 'blocked',
+    );
+    if (!alreadyBlocked) {
+      await this.friendships.save(
+        this.friendships.create({
+          requesterId: blockerId,
+          addresseeId: targetUserId,
+          status: 'blocked',
+        }),
+      );
+    }
+
+    await this.purgeBetween(blockerId, targetUserId);
+  }
+
+  /** Débloque un utilisateur précédemment bloqué par [blockerId]. */
+  async unblock(blockerId: string, targetUserId: string): Promise<void> {
+    const existing = await this.friendships.findOne({
+      where: {
+        requesterId: blockerId,
+        addresseeId: targetUserId,
+        status: 'blocked',
+      },
+    });
+    if (existing) {
+      await this.friendships.remove(existing);
+    }
+  }
+
+  /** Liste les utilisateurs bloqués par [userId]. */
+  async listBlocked(userId: string): Promise<BlockedUserResponse[]> {
+    const rows = await this.friendships.find({
+      where: { requesterId: userId, status: 'blocked' },
+      order: { updatedAt: 'DESC' },
+    });
+    return Promise.all(
+      rows.map(async (r) => {
+        const other = await this.users.findById(r.addresseeId);
+        return {
+          userId: r.addresseeId,
+          displayName: other?.displayName ?? '',
+          avatarUrl: other ? await this.users.avatarUrl(other) : null,
+          blockedAt: r.updatedAt ?? r.createdAt,
+        };
+      }),
+    );
+  }
+
+  async isBlockedBetween(a: string, b: string): Promise<boolean> {
+    if (a === b) return false;
+    const rows = await this.friendships.find({
+      where: [
+        { requesterId: a, addresseeId: b, status: 'blocked' },
+        { requesterId: b, addresseeId: a, status: 'blocked' },
+      ],
+    });
+    return rows.length > 0;
+  }
+
+  /** Liste tous les ids bloqués dans un sens ou dans l'autre vis-à-vis de [userId]. */
+  async blockedUserIds(userId: string): Promise<string[]> {
+    const rows = await this.friendships.find({
+      where: [
+        { requesterId: userId, status: 'blocked' },
+        { addresseeId: userId, status: 'blocked' },
+      ],
+    });
+    return [
+      ...new Set(
+        rows.map((r) =>
+          r.requesterId === userId ? r.addresseeId : r.requesterId,
+        ),
+      ),
+    ];
+  }
+
+  /** Liste les relations d'amitié (entrantes et sortantes, hors blocages). */
   async list(userId: string): Promise<FriendshipResponse[]> {
     const relations = await this.friendships.find({
       where: [{ requesterId: userId }, { addresseeId: userId }],
       order: { createdAt: 'DESC' },
     });
-    return Promise.all(relations.map((r) => this.toResponse(r, userId)));
+    return Promise.all(
+      relations
+        .filter((r) => r.status !== 'blocked')
+        .map((r) => this.toResponse(r, userId)),
+    );
   }
 
   /** Ids des amis acceptés de l'utilisateur (pour le partage — NODE-20). */
@@ -205,10 +313,6 @@ export class FriendshipsService {
     );
   }
 
-  /**
-   * Amitié ACCEPTÉE entre [a] et [b] (dans un sens ou l'autre), ou null. Sert au
-   * profil d'ami (TÂCHE 5.7) : `createdAt` fournit l'ancienneté « Amis depuis… ».
-   */
   acceptedBetween(a: string, b: string): Promise<Friendship | null> {
     return this.friendships.findOne({
       where: [
@@ -216,6 +320,16 @@ export class FriendshipsService {
         { requesterId: b, addresseeId: a, status: 'accepted' },
       ],
     });
+  }
+
+  private async purgeBetween(userA: string, userB: string): Promise<void> {
+    if (this.shares) {
+      await this.shares.delete({ ownerId: userA, sharedWith: userB });
+      await this.shares.delete({ ownerId: userB, sharedWith: userA });
+    }
+    if (this.crypto) {
+      await this.crypto.revokeKeysBetween(userA, userB);
+    }
   }
 
   private findBetween(a: string, b: string): Promise<Friendship | null> {

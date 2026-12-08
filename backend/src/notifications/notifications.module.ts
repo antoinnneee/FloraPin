@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CryptoModule } from '../crypto/crypto.module';
 import { Flower } from '../flowers/flower.entity';
 import { PushModule } from '../push/push.module';
 import { StorageModule } from '../storage/storage.module';
@@ -14,6 +15,7 @@ import { NotificationsService } from './notifications.service';
     PushModule,
     UsersModule,
     StorageModule,
+    CryptoModule,
   ],
   controllers: [NotificationsController],
   providers: [NotificationsService],

@@ -97,6 +97,7 @@ export class AuthController {
   /** Termine la réinitialisation avec le token reçu par email (NODE-116). */
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async resetPassword(
     @Body() dto: ResetPasswordDto,
   ): Promise<{ message: string }> {
@@ -126,6 +127,7 @@ export class AuthController {
   /** Valide l'adresse via le token reçu par email (NODE-117). */
   @Post('email/verify')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async verifyEmail(@Body() dto: VerifyEmailDto): Promise<{ message: string }> {
     await this.auth.verifyEmailToken(dto.token);
     return { message: 'Adresse email vérifiée.' };

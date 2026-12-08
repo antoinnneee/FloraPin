@@ -33,7 +33,17 @@ export class CommentsController {
     @Param('id', ParseUUIDPipe) flowerId: string,
     @Body() dto: CreateCommentDto,
   ) {
-    return this.comments.post(user.userId, flowerId, dto.body, dto.replyToId);
+    return this.comments.post(
+      user.userId,
+      flowerId,
+      dto.body ?? '',
+      dto.replyToId,
+      {
+        encryptionVersion: dto.encryptionVersion,
+        encryptedBody: dto.encryptedBody,
+        mentionedUserIds: dto.mentionedUserIds,
+      },
+    );
   }
 
   /** Liste les commentaires d'une fleur visible (chronologique). */
@@ -53,7 +63,17 @@ export class CommentsController {
     @Param('commentId', ParseUUIDPipe) commentId: string,
     @Body() dto: UpdateCommentDto,
   ) {
-    return this.comments.update(user.userId, flowerId, commentId, dto.body);
+    return this.comments.update(
+      user.userId,
+      flowerId,
+      commentId,
+      dto.body ?? '',
+      {
+        encryptionVersion: dto.encryptionVersion,
+        encryptedBody: dto.encryptedBody,
+        mentionedUserIds: dto.mentionedUserIds,
+      },
+    );
   }
 
   /** Supprime un commentaire (auteur ou propriétaire de la fleur). */

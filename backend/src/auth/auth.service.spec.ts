@@ -1,4 +1,8 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -53,6 +57,7 @@ class FakeUsersService {
       emailVerified: false,
       emailVerifiedAt: null,
       avatarKey: null,
+      suspendedAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -83,6 +88,20 @@ class FakeResetRepo {
         (t) => t.tokenHash === opts.where.tokenHash && t.usedAt == null,
       ) ?? null
     );
+  }
+
+  async update(
+    where: { userId?: string; usedAt?: unknown },
+    patch: Partial<PasswordResetToken>,
+  ): Promise<void> {
+    for (const item of this.store) {
+      if (
+        (where.userId == null || item.userId === where.userId) &&
+        item.usedAt == null
+      ) {
+        Object.assign(item, patch);
+      }
+    }
   }
 }
 
@@ -345,6 +364,33 @@ describe('AuthService', () => {
     await expect(auth.resetPassword('deadbeef', 'nouveauPass1')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('createManualPasswordReset : compte inconnu → NotFoundException', async () => {
+    await expect(
+      auth.createManualPasswordReset('inconnu@example.com'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(resetRepo.store).toHaveLength(0);
+  });
+
+  it('createManualPasswordReset : génère un code utilisable et révoque les anciens tokens', async () => {
+    const reg = await auth.register('a@example.com', 'password123', 'Alice');
+    const first = await auth.createManualPasswordReset('A@Example.com', 24);
+    const second = await auth.createManualPasswordReset('a@example.com', 48);
+
+    expect(second.userId).toBe(reg.user.id);
+    expect(second.email).toBe('a@example.com');
+    expect(second.displayName).toBe('Alice');
+    expect(second.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.resetUrl).toContain(`/reset?token=${second.token}`);
+    expect(second.expiresAt.getTime()).toBeGreaterThan(Date.now() + 47 * 3_600_000);
+
+    // Le premier token est invalidé ; le second permet bien de changer le mot de passe.
+    await expect(
+      auth.resetPassword(first.token, 'autrePass123'),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await auth.resetPassword(second.token, 'nouveauPass1');
+    expect((await auth.login('a@example.com', 'nouveauPass1')).accessToken).toBeTruthy();
   });
 
   it('requestEmailVerification : envoie un lien de vérification', async () => {

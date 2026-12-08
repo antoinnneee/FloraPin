@@ -42,6 +42,9 @@ export abstract class StorageService {
   /** URL présignée de lecture (GET), à durée limitée. */
   abstract presignDownload(key: string): Promise<string>;
 
+  /** Lit les octets bruts d'un objet (ex. modération d'un signalement vérifié). */
+  abstract getObject(key: string): Promise<Buffer>;
+
   /**
    * Supprime définitivement l'objet [key] du stockage (effacement RGPD —
    * NODE-118). Idempotent : ne lève pas si l'objet est déjà absent.

@@ -897,4 +897,93 @@ class SyncEngineTest {
         assertEquals("v2 (édition concurrente)", after.notes)
         assertEquals(9_999L, after.updatedAt)
     }
+
+    @Test
+    fun pushAndPull_e2eeEncryptsPayloadAndGpsWithIdentityKeyPair() = runBlocking {
+        val kp = com.florapin.app.crypto.CryptoEngine.generateIdentityKeyPair()
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val localId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                latitude = 45.75,
+                longitude = 4.85,
+                accuracyMeters = 5f,
+                createdAt = 10_000L,
+                notes = "Note secrète",
+                species = "Rosa canina",
+                tags = listOf("haie"),
+                syncState = SyncState.PENDING.name,
+                updatedAt = 10_000L,
+            ),
+        )
+        var capturedPush: SyncPushRequest? = null
+        val e2eeSyncApi = object : SyncApi {
+            override suspend fun pull(since: String?): SyncPullResponse {
+                val pushed = capturedPush!!.items.single()
+                return SyncPullResponse(
+                    serverTime = "2026-08-01T12:00:00Z",
+                    flowers = listOf(
+                        dto("srv-e2ee", "2026-08-01T12:00:00Z").copy(
+                            notes = "",
+                            species = null,
+                            latitude = null,
+                            longitude = null,
+                            encryptionVersion = pushed.encryptionVersion!!,
+                            encryptedPayload = pushed.encryptedPayload,
+                            encryptedGps = pushed.encryptedGps,
+                            wrappedContentKey = pushed.wrappedContentKey,
+                            wrappedGpsKey = pushed.wrappedGpsKey,
+                        ),
+                    ),
+                    deletedIds = emptyList(),
+                )
+            }
+            override suspend fun push(body: SyncPushRequest): List<SyncPushItemResult> {
+                capturedPush = body
+                val item = body.items.single()
+                return listOf(
+                    SyncPushItemResult(
+                        localId = item.localId,
+                        flower = dto("srv-e2ee", "2026-08-01T12:00:00Z"),
+                        upload = PresignedUpload("https://upload", "PUT", 600),
+                    ),
+                )
+            }
+        }
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = e2eeSyncApi,
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            identityKeyPairProvider = { kp },
+        )
+
+        engine.push()
+        val sent = capturedPush!!.items.single()
+        assertEquals(1, sent.encryptionVersion)
+        assertEquals("", sent.notes)
+        assertNull(sent.species)
+        assertNull(sent.latitude)
+        assertNotNull(sent.encryptedPayload)
+        assertNotNull(sent.encryptedGps)
+        assertNotNull(sent.wrappedContentKey)
+        assertNotNull(sent.wrappedGpsKey)
+
+        dao.store.clear()
+        com.florapin.app.crypto.MediaKeyRegistry.clear()
+        engine.pull()
+
+        val pulled = dao.store.values.single()
+        assertEquals(1, pulled.encryptionVersion)
+        assertEquals("Note secrète", pulled.notes)
+        assertEquals("Rosa canina", pulled.species)
+        assertEquals(listOf("haie"), pulled.tags)
+        assertEquals(45.75, pulled.latitude!!, 0.0001)
+        assertEquals(4.85, pulled.longitude!!, 0.0001)
+        assertNotNull(pulled.contentKeyB64)
+        com.florapin.app.crypto.MediaKeyRegistry.clear()
+        assertNotNull(localId)
+    }
 }

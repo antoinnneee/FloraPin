@@ -3,7 +3,13 @@ package com.florapin.desktop.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.KeyDistributionEngine
+import com.florapin.app.crypto.MediaKeyRegistry
+import com.florapin.app.crypto.VaultOutcome
 import com.florapin.app.network.auth.SessionManager
+import com.florapin.app.network.auth.identityKeyPair
+import com.florapin.app.network.dto.AcceptProposalRequest
 import com.florapin.app.network.dto.AlbumDto
 import com.florapin.app.network.dto.CreateAlbumRequest
 import com.florapin.app.network.dto.FlowerDto
@@ -14,16 +20,17 @@ import com.florapin.app.network.dto.SpeciesDto
 import com.florapin.app.network.dto.UpdateAlbumRequest
 import com.florapin.app.network.dto.UpdateFlowerRequest
 import com.florapin.app.network.dto.UserDto
+import com.florapin.app.network.dto.VaultDto
 import com.florapin.desktop.core.CompanionApis
 import com.florapin.desktop.core.DesktopNetwork
 import com.florapin.desktop.core.FileTokenStore
+import com.florapin.desktop.core.ImageStore
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
-/** Sections principales, exposées par le rail de navigation et Ctrl+1…6. */
 enum class Section(val label: String) {
     LIBRARY("Photothèque"),
     ALBUMS("Albums"),
@@ -33,22 +40,12 @@ enum class Section(val label: String) {
     SETTINGS("Réglages"),
 }
 
-/** Critère de tri de la photothèque. */
 enum class SortOrder(val label: String) {
     DATE_DESC("Plus récentes"),
     DATE_ASC("Plus anciennes"),
     SPECIES("Espèce"),
 }
 
-/**
- * État et actions du compagnon.
- *
- * Contrairement à l'app Android, aucune base locale : le compagnon lit l'API et
- * garde le résultat en mémoire pour la durée de la session. C'est le bon
- * compromis pour un poste fixe — le cache disque des images suffit à rendre la
- * navigation fluide, et l'on évite de dupliquer la logique de synchronisation
- * et de résolution de conflits.
- */
 class AppModel(private val scope: CoroutineScope) {
 
     val tokenStore = FileTokenStore()
@@ -58,7 +55,7 @@ class AppModel(private val scope: CoroutineScope) {
     private var apis: CompanionApis = DesktopNetwork.create(tokenStore)
     private var session: SessionManager = DesktopNetwork.sessionManager(apis, tokenStore)
 
-    // ── Session ────────────────────────────────────────────────────────────
+    // ── Session & coffre E2EE ──────────────────────────────────────────────
     var user by mutableStateOf<UserDto?>(null)
         private set
     var restoringSession by mutableStateOf(true)
@@ -66,6 +63,18 @@ class AppModel(private val scope: CoroutineScope) {
     var signingIn by mutableStateOf(false)
         private set
     var signInError by mutableStateOf<String?>(null)
+
+    var pendingRecoveryCodeToShow by mutableStateOf<String?>(null)
+        private set
+    var pendingRecoveryVault by mutableStateOf<VaultDto?>(null)
+        private set
+    var recoveryBusy by mutableStateOf(false)
+        private set
+    var recoveryError by mutableStateOf<String?>(null)
+
+    private var pendingLoginUser: UserDto? = null
+    private var pendingLoginEmail: String? = null
+    private var pendingLoginPassword: String? = null
 
     // ── Données ────────────────────────────────────────────────────────────
     var myFlowers by mutableStateOf<List<FlowerDto>>(emptyList())
@@ -82,15 +91,12 @@ class AppModel(private val scope: CoroutineScope) {
     var loading by mutableStateOf(false)
         private set
 
-    /** Message transitoire affiché dans la barre d'état (erreur ou confirmation). */
     var status by mutableStateOf<String?>(null)
 
-    // ── Navigation et filtres ──────────────────────────────────────────────
     private var currentSection by mutableStateOf(
         runCatching { Section.valueOf(preferences.lastSection) }.getOrDefault(Section.LIBRARY),
     )
 
-    /** Section affichée ; mémorisée pour le prochain démarrage. */
     var section: Section
         get() = currentSection
         set(value) {
@@ -102,22 +108,13 @@ class AppModel(private val scope: CoroutineScope) {
     var sortOrder by mutableStateOf(SortOrder.DATE_DESC)
     var onlyUnidentified by mutableStateOf(false)
     var selectedAlbumId by mutableStateOf<String?>(null)
-
-    /** Fleur ouverte en visionneuse plein écran, ou null. */
     var viewerFlowerId by mutableStateOf<String?>(null)
 
-    /**
-     * Photos de la section courante, filtrées et triées. Source unique de la
-     * grille, de la carte et des actions groupées : ce que l'utilisateur voit
-     * est exactement ce sur quoi Ctrl+A porte.
-     */
     val visibleFlowers: List<FlowerDto>
         get() {
             val base = when (section) {
                 Section.SHARED -> sharedFlowers
                 Section.ALBUMS -> selectedAlbum()?.let { album ->
-                    // L'API renvoie les fleurs de l'album, y compris celles des
-                    // autres membres d'un album collaboratif.
                     album.flowers.ifEmpty { myFlowers.filter { it.id in album.flowerIds } }
                 } ?: emptyList()
                 Section.MAP -> myFlowers + sharedFlowers
@@ -126,7 +123,6 @@ class AppModel(private val scope: CoroutineScope) {
             return base.filter(::matchesFilters).sortedWith(comparator())
         }
 
-    /** Toutes les fleurs connues, pour retrouver une fiche par identifiant. */
     fun flowerById(id: String): FlowerDto? =
         myFlowers.firstOrNull { it.id == id }
             ?: sharedFlowers.firstOrNull { it.id == id }
@@ -135,7 +131,6 @@ class AppModel(private val scope: CoroutineScope) {
 
     fun selectedAlbum(): AlbumDto? = albums.firstOrNull { it.id == selectedAlbumId }
 
-    /** Vrai si la fleur appartient au compte connecté (actions d'édition). */
     fun isMine(flower: FlowerDto): Boolean = flower.ownerId == user?.id
 
     private fun matchesFilters(flower: FlowerDto): Boolean {
@@ -156,14 +151,13 @@ class AppModel(private val scope: CoroutineScope) {
         SortOrder.DATE_DESC -> compareByDescending { it.takenAt }
         SortOrder.DATE_ASC -> compareBy { it.takenAt }
         SortOrder.SPECIES -> compareBy(
-            { (it.speciesRef?.commonName ?: it.species ?: "￿").lowercase() },
+            { (it.speciesRef?.commonName ?: it.species ?: "").lowercase() },
             { it.takenAt },
         )
     }
 
     // ── Cycle de vie ───────────────────────────────────────────────────────
 
-    /** Rétablit la session au lancement si un refresh token est présent. */
     fun restoreSession() {
         scope.launch {
             restoringSession = true
@@ -174,10 +168,10 @@ class AppModel(private val scope: CoroutineScope) {
                         refreshAll()
                     }
                     .onFailure {
-                        // Jeton périmé ou serveur injoignable : on retombe sur
-                        // l'écran de connexion sans effacer la session, une
-                        // panne réseau ne devant pas obliger à se reconnecter.
-                        if (it is HttpException && it.code() in listOf(401, 403)) tokenStore.clear()
+                        if (it is HttpException && it.code() in listOf(401, 403)) {
+                            tokenStore.clear()
+                            MediaKeyRegistry.clear()
+                        }
                     }
             }
             restoringSession = false
@@ -188,10 +182,27 @@ class AppModel(private val scope: CoroutineScope) {
         scope.launch {
             signingIn = true
             signInError = null
+            val trimmedEmail = email.trim()
             try {
-                user = session.login(email.trim(), password)
-                tokenStore.saveLastEmail(email.trim())
-                refreshAll()
+                val (loggedUser, outcome) = session.loginWithVault(trimmedEmail, password)
+                when (outcome) {
+                    is VaultOutcome.Created -> {
+                        pendingLoginUser = loggedUser
+                        pendingLoginEmail = trimmedEmail
+                        pendingRecoveryCodeToShow = outcome.recoveryCode
+                    }
+                    is VaultOutcome.NeedsRecoveryCode -> {
+                        pendingLoginUser = loggedUser
+                        pendingLoginEmail = trimmedEmail
+                        pendingLoginPassword = password
+                        pendingRecoveryVault = outcome.vault
+                    }
+                    is VaultOutcome.Unlocked, null -> {
+                        tokenStore.saveLastEmail(trimmedEmail)
+                        user = loggedUser
+                        refreshAll()
+                    }
+                }
             } catch (e: Exception) {
                 signInError = readableError(e, "Connexion impossible")
             } finally {
@@ -200,9 +211,70 @@ class AppModel(private val scope: CoroutineScope) {
         }
     }
 
+    fun confirmRecoveryCodeShown() {
+        val loggedUser = pendingLoginUser ?: return
+        pendingLoginEmail?.let { tokenStore.saveLastEmail(it) }
+        pendingLoginUser = null
+        pendingLoginEmail = null
+        pendingLoginPassword = null
+        pendingRecoveryCodeToShow = null
+        user = loggedUser
+        refreshAll()
+    }
+
+    fun submitRecoveryCode(code: String) {
+        val vault = pendingRecoveryVault ?: return
+        val loggedUser = pendingLoginUser ?: return
+        if (recoveryBusy) return
+        scope.launch {
+            recoveryBusy = true
+            recoveryError = null
+            try {
+                session.recoverVault(vault, code, pendingLoginPassword)
+                pendingRecoveryVault = null
+                pendingLoginEmail?.let { tokenStore.saveLastEmail(it) }
+                pendingLoginUser = null
+                pendingLoginEmail = null
+                pendingLoginPassword = null
+                user = loggedUser
+                refreshAll()
+            } catch (_: Exception) {
+                recoveryError = "Clé de récupération invalide."
+            } finally {
+                recoveryBusy = false
+            }
+        }
+    }
+
+    fun resetVaultForced() {
+        val password = pendingLoginPassword ?: return
+        if (recoveryBusy) return
+        scope.launch {
+            recoveryBusy = true
+            recoveryError = null
+            try {
+                val created = session.resetVaultForced(password)
+                pendingRecoveryVault = null
+                pendingLoginPassword = null
+                pendingRecoveryCodeToShow = created.recoveryCode
+            } catch (e: Exception) {
+                recoveryError = readableError(e, "Réinitialisation impossible")
+            } finally {
+                recoveryBusy = false
+            }
+        }
+    }
+
     fun signOut() {
         scope.launch {
             runCatching { session.logout() }
+            MediaKeyRegistry.clear()
+            ImageStore.clearDiskCache()
+            pendingRecoveryCodeToShow = null
+            pendingRecoveryVault = null
+            pendingLoginUser = null
+            pendingLoginEmail = null
+            pendingLoginPassword = null
             user = null
             myFlowers = emptyList()
             sharedFlowers = emptyList()
@@ -214,17 +286,20 @@ class AppModel(private val scope: CoroutineScope) {
         }
     }
 
-    /** Recharge tout (F5). Les blocs sont indépendants : un échec n'annule pas le reste. */
     fun refreshAll() {
         scope.launch {
             loading = true
-            runCatching { apis.flowers.list() }
+            runCatching { KeyDistributionEngine(apis.crypto, tokenStore).syncPendingGrants() }
+            runCatching { decryptFlowers(apis.flowers.list()) }
                 .onSuccess { myFlowers = it }
                 .onFailure { status = readableError(it, "Photos non chargées") }
-            runCatching { apis.shares.sharedWithMe() }.onSuccess { sharedFlowers = it }
-            runCatching { apis.albums.list() }.onSuccess { albums = it }
-            runCatching { apis.identification.listToIdentify() }.onSuccess { toIdentify = it }
-            runCatching { apis.identification.listMyRequests() }
+            runCatching { decryptFlowers(apis.shares.sharedWithMe()) }
+                .onSuccess { sharedFlowers = it }
+            runCatching { apis.albums.list().map(::decryptAlbum) }
+                .onSuccess { albums = it }
+            runCatching { decryptFlowers(apis.identification.listToIdentify()) }
+                .onSuccess { toIdentify = it }
+            runCatching { decryptMyRequests(apis.identification.listMyRequests()) }
                 .onSuccess { myIdentificationRequests = it }
             selection.retain(
                 (myFlowers + sharedFlowers).mapTo(mutableSetOf()) { it.id },
@@ -236,15 +311,17 @@ class AppModel(private val scope: CoroutineScope) {
     // ── Albums ─────────────────────────────────────────────────────────────
 
     fun createAlbum(name: String) = run("Album « $name » créé") {
-        val album = apis.albums.create(
-            CreateAlbumRequest(name = name.trim(), clientId = UUID.randomUUID().toString()),
+        val album = decryptAlbum(
+            apis.albums.create(
+                CreateAlbumRequest(name = name.trim(), clientId = UUID.randomUUID().toString()),
+            ),
         )
         albums = albums + album
         selectedAlbumId = album.id
     }
 
     fun renameAlbum(id: String, name: String) = run("Album renommé") {
-        val updated = apis.albums.rename(id, UpdateAlbumRequest(name.trim()))
+        val updated = decryptAlbum(apis.albums.rename(id, UpdateAlbumRequest(name.trim())))
         albums = albums.map { if (it.id == id) updated else it }
     }
 
@@ -264,11 +341,14 @@ class AppModel(private val scope: CoroutineScope) {
         run("${toAdd.size} photo(s) ajoutée(s) à « ${album.name} »") {
             var latest = album
             toAdd.forEach { flowerId ->
-                latest = apis.albums.addFlower(
-                    albumId,
-                    com.florapin.app.network.dto.AddFlowerToAlbumRequest(flowerId),
+                latest = decryptAlbum(
+                    apis.albums.addFlower(
+                        albumId,
+                        com.florapin.app.network.dto.AddFlowerToAlbumRequest(flowerId),
+                    ),
                 )
             }
+            runCatching { KeyDistributionEngine(apis.crypto, tokenStore).syncPendingGrants() }
             albums = albums.map { if (it.id == albumId) latest else it }
         }
     }
@@ -276,12 +356,14 @@ class AppModel(private val scope: CoroutineScope) {
     fun removeFromAlbum(albumId: String, flowerIds: Collection<String>) =
         run("${flowerIds.size} photo(s) retirée(s) de l'album") {
             var latest: AlbumDto? = null
-            flowerIds.forEach { latest = apis.albums.removeFlower(albumId, it) }
+            flowerIds.forEach {
+                latest = decryptAlbum(apis.albums.removeFlower(albumId, it))
+            }
             latest?.let { updated -> albums = albums.map { if (it.id == albumId) updated else it } }
         }
 
     fun setAlbumCover(albumId: String, flowerId: String?) = run("Couverture mise à jour") {
-        val updated = apis.albums.setCover(albumId, SetAlbumCoverRequest(flowerId))
+        val updated = decryptAlbum(apis.albums.setCover(albumId, SetAlbumCoverRequest(flowerId)))
         albums = albums.map { if (it.id == albumId) updated else it }
     }
 
@@ -295,9 +377,24 @@ class AppModel(private val scope: CoroutineScope) {
 
     fun updateFlower(id: String, notes: String? = null, species: String? = null) =
         run("Fiche mise à jour") {
-            val updated = apis.flowers.update(
-                id,
-                UpdateFlowerRequest(notes = notes, species = species),
+            val existing = flowerById(id)
+            val contentKey = MediaKeyRegistry.contentKeyForFlower(id)
+            val req = if (existing?.encryptionVersion == 1 && contentKey != null) {
+                UpdateFlowerRequest(
+                    encryptionVersion = 1,
+                    encryptedPayload = FlowerCryptoMapper.encryptMeta(
+                        notes = notes ?: existing.notes,
+                        species = species ?: existing.species,
+                        tags = existing.tags,
+                        contentKey = contentKey,
+                    ),
+                )
+            } else {
+                UpdateFlowerRequest(notes = notes, species = species)
+            }
+            val updated = FlowerCryptoMapper.decryptFlower(
+                apis.flowers.update(id, req),
+                tokenStore.identityKeyPair(),
             )
             myFlowers = myFlowers.map { if (it.id == id) updated else it }
         }
@@ -307,38 +404,66 @@ class AppModel(private val scope: CoroutineScope) {
     fun requestIdentification(ids: Collection<String>) =
         run("Demande d'identification envoyée à vos amis") {
             ids.forEach { apis.identification.request(it) }
-            myFlowers = apis.flowers.list()
-            myIdentificationRequests = apis.identification.listMyRequests()
+            myFlowers = decryptFlowers(apis.flowers.list())
+            myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
         }
 
     fun cancelIdentification(flowerId: String) = run("Demande annulée") {
         apis.identification.cancel(flowerId)
-        myFlowers = apis.flowers.list()
-        myIdentificationRequests = apis.identification.listMyRequests()
+        myFlowers = decryptFlowers(apis.flowers.list())
+        myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
     }
 
     fun proposeSpecies(flowerId: String, species: String) = run("Proposition envoyée") {
-        apis.identification.propose(flowerId, ProposeSpeciesRequest(species.trim()))
-        toIdentify = apis.identification.listToIdentify()
+        val trimmed = species.trim()
+        val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+        val req = if (contentKey != null) {
+            ProposeSpeciesRequest(
+                species = null,
+                encryptionVersion = 1,
+                encryptedSpecies = FlowerCryptoMapper.encryptProposal(trimmed, contentKey),
+            )
+        } else {
+            ProposeSpeciesRequest(species = trimmed)
+        }
+        apis.identification.propose(flowerId, req)
+        toIdentify = decryptFlowers(apis.identification.listToIdentify())
     }
 
     fun acceptProposal(flowerId: String, proposalId: String) = run("Espèce appliquée") {
-        apis.identification.acceptProposal(flowerId, proposalId)
-        myFlowers = apis.flowers.list()
-        myIdentificationRequests = apis.identification.listMyRequests()
+        val flower = flowerById(flowerId)
+        val proposal = myIdentificationRequests
+            .firstOrNull { it.flower.id == flowerId }
+            ?.proposals
+            ?.firstOrNull { it.id == proposalId }
+        val contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+        val req = if (flower?.encryptionVersion == 1 && contentKey != null && proposal != null) {
+            AcceptProposalRequest(
+                encryptedPayload = FlowerCryptoMapper.encryptMeta(
+                    notes = flower.notes,
+                    species = proposal.species,
+                    tags = flower.tags,
+                    contentKey = contentKey,
+                ),
+            )
+        } else {
+            AcceptProposalRequest()
+        }
+        apis.identification.acceptProposal(flowerId, proposalId, req)
+        myFlowers = decryptFlowers(apis.flowers.list())
+        myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
     }
 
     fun rejectProposal(flowerId: String, proposalId: String) = run("Proposition refusée") {
         apis.identification.rejectProposal(flowerId, proposalId)
-        myIdentificationRequests = apis.identification.listMyRequests()
+        myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
     }
 
     fun thankProposal(flowerId: String, proposalId: String) = run("Merci envoyé 🌸") {
         apis.identification.thankProposal(flowerId, proposalId)
-        myIdentificationRequests = apis.identification.listMyRequests()
+        myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
     }
 
-    /** Autocomplétion du référentiel d'espèces (champ de proposition). */
     suspend fun searchSpecies(term: String): List<SpeciesDto> =
         if (term.trim().length < 2) {
             emptyList()
@@ -346,12 +471,33 @@ class AppModel(private val scope: CoroutineScope) {
             runCatching { apis.species.search(term.trim(), limit = 8) }.getOrDefault(emptyList())
         }
 
-    // ── Utilitaires ────────────────────────────────────────────────────────
+    // ── Chiffrement E2EE helpers ───────────────────────────────────────────
 
-    /**
-     * Exécute une action distante en signalant l'issue dans la barre d'état.
-     * Toutes les mutations passent par ici pour que rien n'échoue en silence.
-     */
+    private fun decryptFlowers(list: List<FlowerDto>): List<FlowerDto> {
+        val kp = tokenStore.identityKeyPair()
+        return list.map { FlowerCryptoMapper.decryptFlower(it, kp) }
+    }
+
+    private fun decryptAlbum(album: AlbumDto): AlbumDto {
+        val kp = tokenStore.identityKeyPair()
+        return album.copy(
+            flowers = album.flowers.map { FlowerCryptoMapper.decryptFlower(it, kp) },
+        )
+    }
+
+    private fun decryptMyRequests(
+        list: List<MyIdentificationRequestDto>,
+    ): List<MyIdentificationRequestDto> {
+        val kp = tokenStore.identityKeyPair()
+        return list.map { req ->
+            val decFlower = FlowerCryptoMapper.decryptFlower(req.flower, kp)
+            req.copy(
+                flower = decFlower,
+                proposals = req.proposals.map { p -> FlowerCryptoMapper.decryptProposal(p) },
+            )
+        }
+    }
+
     private fun run(successMessage: String, block: suspend () -> Unit) {
         scope.launch {
             loading = true

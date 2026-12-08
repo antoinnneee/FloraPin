@@ -402,4 +402,29 @@ describe('FlowersService', () => {
       expect(species.resolved).toHaveLength(0);
     });
   });
+
+  it('chiffre E2EE v1 : efface métadonnées et GPS en clair à la création', async () => {
+    const res = await service.create(OWNER, {
+      takenAt: '2026-08-01T10:00:00Z',
+      latitude: 48.85,
+      longitude: 2.35,
+      notes: 'À masquer',
+      species: 'Papaver rhoeas',
+      tags: ['secret'],
+      encryptionVersion: 1,
+      encryptedPayload: 'FPE1:cipher-payload',
+      encryptedGps: 'FPE1:cipher-gps',
+      wrappedContentKey: 'W1:eph:wrap-content',
+      wrappedGpsKey: 'W1:eph:wrap-gps',
+    });
+
+    expect(res.flower.encryptionVersion).toBe(1);
+    expect(res.flower.notes).toBe('');
+    expect(res.flower.species).toBeNull();
+    expect(res.flower.latitude).toBeNull();
+    expect(res.flower.longitude).toBeNull();
+    expect(res.flower.tags).toEqual([]);
+    expect(res.flower.encryptedPayload).toBe('FPE1:cipher-payload');
+    expect(res.flower.encryptedGps).toBe('FPE1:cipher-gps');
+  });
 });

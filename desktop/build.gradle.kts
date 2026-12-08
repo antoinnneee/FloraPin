@@ -32,6 +32,7 @@ val maptilerApiKey: String = localProp("MAPTILER_API_KEY") ?: ""
 // dupliquer garantit que les contrats d'API restent synchronisés avec le
 // backend, et que la charte graphique ne diverge pas entre les deux clients.
 val sharedSourceDirs = listOf(
+    "../app/src/main/java/com/florapin/app/crypto",
     "../app/src/main/java/com/florapin/app/network/dto",
     "../app/src/main/java/com/florapin/app/network/api",
     "../app/src/main/java/com/florapin/app/network/auth",
@@ -112,7 +113,7 @@ dependencies {
 // Version du compagnon, indépendante de celle de l'app mobile : les deux ne
 // sont pas publiées ensemble. Reprise par l'archive et par le manifeste lu par
 // la vitrine.
-val companionVersion = "1.0.0"
+val companionVersion = "1.1.0"
 
 compose.desktop {
     application {

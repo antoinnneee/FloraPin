@@ -29,7 +29,7 @@ private class FakeCommentsApi : CommentsApi {
             id = "c1",
             flowerId = flowerId,
             authoredBy = "me",
-            body = body.body,
+            body = body.body.orEmpty(),
             createdAt = "2026-07-05T10:00:00Z",
         )
     }
@@ -47,7 +47,7 @@ private class FakeCommentsApi : CommentsApi {
             id = commentId,
             flowerId = flowerId,
             authoredBy = "me",
-            body = body.body,
+            body = body.body.orEmpty(),
             canEdit = true,
             createdAt = "2026-07-05T10:00:00Z",
             editedAt = "2026-07-05T11:00:00Z",
@@ -86,6 +86,9 @@ private class FakeFriendshipsApi(
     ): com.florapin.app.network.dto.FriendProfileDto =
         throw UnsupportedOperationException()
     override suspend fun remove(id: String): Response<Unit> = Response.success(Unit)
+    override suspend fun listBlocked(): List<com.florapin.app.network.dto.BlockedUserDto> = emptyList()
+    override suspend fun block(userId: String): Response<Unit> = Response.success(Unit)
+    override suspend fun unblock(userId: String): Response<Unit> = Response.success(Unit)
 }
 
 private fun acceptedFriend(id: String, name: String): FriendshipDto = FriendshipDto(

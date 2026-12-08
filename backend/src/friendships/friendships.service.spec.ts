@@ -216,4 +216,29 @@ describe('FriendshipsService', () => {
     expect(aliceList[0].direction).toBe('outgoing');
     expect(bobList[0].direction).toBe('incoming');
   });
-});
+
+  it('blocage : empêche les demandes dans les deux sens et masque dans list()', async () => {
+    const req = await service.request(ALICE, BOB);
+    await service.accept(BOB, req.id);
+    expect(await service.acceptedFriendIds(ALICE)).toEqual([BOB]);
+
+    await service.block(ALICE, BOB);
+    expect(await service.isBlockedBetween(ALICE, BOB)).toBe(true);
+    expect(await service.acceptedFriendIds(ALICE)).toEqual([]);
+    expect(await service.list(ALICE)).toEqual([]);
+    expect(await service.list(BOB)).toEqual([]);
+
+    const blocked = await service.listBlocked(ALICE);
+    expect(blocked.map((b) => b.userId)).toEqual([BOB]);
+
+    await expect(service.requestById(BOB, ALICE)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.request(BOB, ALICE)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+
+    await service.unblock(ALICE, BOB);
+    expect(await service.isBlockedBetween(ALICE, BOB)).toBe(false);
+    expect(await service.listBlocked(ALICE)).toEqual([]);
+  });});

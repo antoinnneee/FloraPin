@@ -167,6 +167,9 @@ private class FakeFriendshipsApi(
     override suspend fun accept(id: String): FriendshipDto = unsupported()
     override suspend fun remove(id: String): Response<Unit> = unsupported()
     override suspend fun profile(id: String): FriendProfileDto = unsupported()
+    override suspend fun listBlocked(): List<com.florapin.app.network.dto.BlockedUserDto> = emptyList()
+    override suspend fun block(userId: String): Response<Unit> = Response.success(Unit)
+    override suspend fun unblock(userId: String): Response<Unit> = Response.success(Unit)
 
     private fun unsupported(): Nothing =
         throw AssertionError("Route non attendue dans ce test.")

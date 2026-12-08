@@ -65,6 +65,22 @@ class FileTokenStore(
         persist()
     }
 
+    override fun identityPublicKey(): String? = props.getProperty(KEY_IDENTITY_PUBLIC)?.ifBlank { null }
+
+    override fun identityPrivateKey(): String? = props.getProperty(KEY_IDENTITY_PRIVATE)?.ifBlank { null }
+
+    override fun saveIdentityKeys(publicKey: String, privateKey: String) {
+        props.setProperty(KEY_IDENTITY_PUBLIC, publicKey)
+        props.setProperty(KEY_IDENTITY_PRIVATE, privateKey)
+        persist()
+    }
+
+    override fun clearIdentityKeys() {
+        props.remove(KEY_IDENTITY_PUBLIC)
+        props.remove(KEY_IDENTITY_PRIVATE)
+        persist()
+    }
+
     /** Email du dernier compte connecté, pré-rempli à l'ouverture. */
     fun lastEmail(): String? = props.getProperty(KEY_EMAIL)?.ifBlank { null }
 
@@ -89,6 +105,8 @@ class FileTokenStore(
         const val KEY_USER_ID = "userId"
         const val KEY_DISPLAY_NAME = "displayName"
         const val KEY_EMAIL = "email"
+        const val KEY_IDENTITY_PUBLIC = "identityPublicKey"
+        const val KEY_IDENTITY_PRIVATE = "identityPrivateKey"
 
         /**
          * Remplace l'ACL héritée par une entrée unique donnant tous les droits

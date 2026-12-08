@@ -81,7 +81,6 @@ services:
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-florapin.pattounecorp.ovh}
       MINIO_PUBLIC_PORT: ${MINIO_PUBLIC_PORT:-443}
       MINIO_PUBLIC_USE_SSL: ${MINIO_PUBLIC_USE_SSL:-true}
-      PLANTNET_API_KEY: ${PLANTNET_API_KEY:-}
       # Notifications push Firebase Cloud Messaging. La clé privée reste dans
       # deploy/.env sur le VPS et n'est jamais copiée dans l'image.
       PUSH_DRIVER: ${PUSH_DRIVER:-stub}

@@ -29,18 +29,12 @@ export interface AlbumResponse {
   ownerId: string;
   name: string;
   clientId: string | null;
-  /** Groupe collaboratif de rattachement (null = album solo/privé). */
   groupId: string | null;
-  /** Régime de droits pour un album de groupe. */
   permissionMode: AlbumPermissionMode;
   flowerIds: string[];
-  /** Fleurs enrichies (photos + URLs) visibles via cet album. */
   flowers: FlowerResponse[];
-  /** Fleur membre choisie comme couverture, ou null pour le choix automatique. */
   coverFlowerId: string | null;
-  /** Le demandeur peut-il éditer cet album (ajouter/retirer/renommer) ? */
   canEdit: boolean;
-  /** Droits « au cas par cas » (présent seulement pour un album de groupe). */
   permissions?: AlbumPermissionEntry[];
   createdAt: Date;
 }
@@ -58,16 +52,6 @@ export class AlbumsService {
     private readonly flowersService: FlowersService,
   ) {}
 
-  /**
-   * Crée un album. Trois cas :
-   * - solo (défaut) : album privé du créateur ;
-   * - `collaborative: true` sans `groupId` : crée AUSSI le groupe (décision n°1
-   *   « créer un album crée le groupe ») et y rattache l'album ;
-   * - `groupId` fourni : rattache l'album à un groupe existant dont le créateur
-   *   est membre accepté.
-   *
-   * Idempotent sur (owner, clientId) comme précédemment.
-   */
   async create(userId: string, dto: CreateAlbumDto): Promise<AlbumResponse> {
     if (dto.clientId) {
       const existing = await this.albums.findOne({
@@ -82,10 +66,8 @@ export class AlbumsService {
     let groupId = dto.groupId ?? null;
     const permissionMode: AlbumPermissionMode = dto.permissionMode ?? 'open';
     if (groupId) {
-      // Rattachement à un groupe existant : réservé aux membres acceptés.
       await this.groups.requireAcceptedMember(userId, groupId);
     } else if (dto.collaborative) {
-      // Créer l'album crée le groupe.
       const group = await this.groups.create(userId, { name: dto.name });
       groupId = group.id;
     }
@@ -103,10 +85,6 @@ export class AlbumsService {
     return this.toResponse(saved, userId);
   }
 
-  /**
-   * Albums visibles par l'utilisateur : les siens (solo ou de groupe) ET les
-   * albums des groupes dont il est membre accepté (collaboratifs).
-   */
   async list(userId: string): Promise<AlbumResponse[]> {
     const own = await this.albums.find({
       where: { ownerId: userId },
@@ -125,7 +103,6 @@ export class AlbumsService {
         order: { createdAt: 'DESC' },
       });
     }
-    // Déduplication : mes propres albums de groupe apparaissent dans les deux.
     const byId = new Map<string, Album>();
     for (const a of [...own, ...groupAlbums]) byId.set(a.id, a);
     const all = [...byId.values()].sort(
@@ -152,8 +129,6 @@ export class AlbumsService {
 
   async remove(userId: string, id: string): Promise<void> {
     const album = await this.requireAlbum(id);
-    // La suppression d'un album reste réservée à son propriétaire, même en groupe
-    // (un membre ne supprime pas l'album d'un autre — il peut quitter le groupe).
     if (album.ownerId !== userId) {
       throw new ForbiddenException('Seul le propriétaire supprime l’album.');
     }
@@ -161,11 +136,6 @@ export class AlbumsService {
     await this.albums.remove(album);
   }
 
-  /**
-   * Rattache l'album à un groupe (ou le détache si `groupId` null). Réservé au
-   * propriétaire de l'album ; pour un rattachement, il doit être membre accepté
-   * du groupe cible.
-   */
   async setGroup(
     userId: string,
     albumId: string,
@@ -189,11 +159,6 @@ export class AlbumsService {
     return this.toResponse(saved, userId);
   }
 
-  /**
-   * Configure les droits d'un album de groupe (mode + droits par membre).
-   * Réservé au propriétaire de l'album. En mode 'open', purge les droits
-   * individuels (inutiles). En mode 'restricted', remplace la table des droits.
-   */
   async setPermissions(
     userId: string,
     albumId: string,
@@ -214,7 +179,6 @@ export class AlbumsService {
         await this.groups.acceptedMemberIds(album.groupId),
       );
       const rows = dto.entries
-        // On n'accorde des droits qu'à des membres acceptés du groupe.
         .filter((e) => acceptedIds.has(e.userId) && e.userId !== album.ownerId)
         .map((e) =>
           this.albumPermissions.create({
@@ -229,11 +193,6 @@ export class AlbumsService {
     return this.toResponse(reloaded, userId);
   }
 
-  /**
-   * Ajoute une fleur à l'album. La fleur doit appartenir à l'utilisateur qui
-   * l'ajoute (chacun apporte ses propres fleurs dans un album collaboratif).
-   * Idempotent.
-   */
   async addFlower(
     userId: string,
     albumId: string,
@@ -253,7 +212,6 @@ export class AlbumsService {
     return this.toResponse(album, userId);
   }
 
-  /** Retire une fleur de l'album. Idempotent. */
   async removeFlower(
     userId: string,
     albumId: string,
@@ -268,7 +226,6 @@ export class AlbumsService {
     return this.toResponse(album, userId);
   }
 
-  /** Choisit une fleur déjà membre comme couverture de l'album. */
   async setCover(
     userId: string,
     albumId: string,
@@ -283,8 +240,6 @@ export class AlbumsService {
     return this.toResponse(saved, userId);
   }
 
-  // --- Résolution d'accès ---
-
   private async requireAlbum(id: string): Promise<Album> {
     const album = await this.albums.findOne({
       where: { id },
@@ -296,7 +251,6 @@ export class AlbumsService {
     return album;
   }
 
-  /** Album visible par l'utilisateur (propriétaire ou membre accepté du groupe). */
   private async requireVisibleAlbum(
     userId: string,
     id: string,
@@ -306,11 +260,9 @@ export class AlbumsService {
     if (album.groupId && (await this.groups.isAcceptedMember(userId, album.groupId))) {
       return album;
     }
-    // On ne révèle pas l'existence d'un album inaccessible.
     throw new NotFoundException('Album introuvable.');
   }
 
-  /** Album éditable par l'utilisateur (selon le régime de droits). */
   private async requireEditableAlbum(
     userId: string,
     id: string,
@@ -337,6 +289,22 @@ export class AlbumsService {
     album: Album,
     viewerId: string,
   ): Promise<AlbumResponse> {
+    const flowerResponses = await this.flowersService.toResponseMany(
+      album.flowers ?? [],
+      viewerId,
+    );
+    const sanitizedFlowers = flowerResponses.map((f) =>
+      f.ownerId !== viewerId && !f.feedIncludeGps
+        ? {
+            ...f,
+            latitude: null,
+            longitude: null,
+            accuracyM: null,
+            encryptedGps: null,
+            wrappedGpsKey: null,
+          }
+        : f,
+    );
     const response: AlbumResponse = {
       id: album.id,
       ownerId: album.ownerId,
@@ -345,10 +313,7 @@ export class AlbumsService {
       groupId: album.groupId ?? null,
       permissionMode: album.permissionMode ?? 'open',
       flowerIds: (album.flowers ?? []).map((f) => f.id),
-      flowers: await this.flowersService.toResponseMany(
-        album.flowers ?? [],
-        viewerId,
-      ),
+      flowers: sanitizedFlowers,
       coverFlowerId: album.coverFlowerId ?? null,
       canEdit: await this.canEdit(viewerId, album),
       createdAt: album.createdAt,

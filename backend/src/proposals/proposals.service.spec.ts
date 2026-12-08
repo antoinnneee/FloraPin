@@ -106,6 +106,9 @@ describe('ProposalsService', () => {
             create: async (userId: string, type: string) => {
               notified.push({ userId, type });
             },
+            createSafe: async (userId: string, type: string) => {
+              notified.push({ userId, type });
+            },
           },
         },
         {

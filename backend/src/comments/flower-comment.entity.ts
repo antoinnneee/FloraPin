@@ -27,6 +27,12 @@ export class FlowerComment {
   @Column({ type: 'text' })
   body: string;
 
+  @Column({ name: 'encryption_version', type: 'int', default: 0 })
+  encryptionVersion: number;
+
+  @Column({ name: 'encrypted_body', type: 'text', nullable: true })
+  encryptedBody: string | null;
+
   /**
    * Réponse citée : id du commentaire racine auquel celui-ci répond, `null` pour
    * un commentaire de premier niveau. Fil à un seul niveau — une réponse à une

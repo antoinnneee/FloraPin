@@ -83,3 +83,11 @@ data class ShareDto(
     val includeGps: Boolean,
     val createdAt: String,
 )
+
+@JsonClass(generateAdapter = true)
+data class BlockedUserDto(
+    val userId: String,
+    val displayName: String = "",
+    val avatarUrl: String? = null,
+    val blockedAt: String = "",
+)

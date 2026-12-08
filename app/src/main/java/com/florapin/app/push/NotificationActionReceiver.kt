@@ -6,8 +6,13 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.MediaKeyRegistry
+import com.florapin.app.data.FlowerRepository
+import com.florapin.app.data.registerLocalKeys
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.network.dto.CreateCommentRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +64,36 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         if (replyText.isNullOrBlank()) {
                             false
                         } else {
-                            apis.comments.post(flowerId, CreateCommentRequest(replyText))
+                            var contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+                            if (contentKey == null) {
+                                FlowerRepository.from(appContext)
+                                    .findByServerId(flowerId)
+                                    ?.registerLocalKeys()
+                                contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+                            }
+                            if (contentKey == null) {
+                                runCatching { apis.flowers.get(flowerId) }.getOrNull()?.let { dto ->
+                                    FlowerCryptoMapper.decryptFlower(dto, store.identityKeyPair())
+                                    contentKey = MediaKeyRegistry.contentKeyForFlower(flowerId)
+                                }
+                            }
+                            val req = if (contentKey != null) {
+                                CreateCommentRequest(
+                                    body = null,
+                                    replyToId = null,
+                                    encryptionVersion = 1,
+                                    encryptedBody = FlowerCryptoMapper.encryptComment(
+                                        replyText,
+                                        contentKey!!,
+                                    ),
+                                    mentionedUserIds = FlowerCryptoMapper.extractMentionUserIds(
+                                        replyText,
+                                    ),
+                                )
+                            } else {
+                                CreateCommentRequest(replyText)
+                            }
+                            apis.comments.post(flowerId, req)
                             true
                         }
                     else -> false

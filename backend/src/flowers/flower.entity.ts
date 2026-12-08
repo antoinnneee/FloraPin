@@ -119,6 +119,16 @@ export class Flower {
   @Column({ name: 'last_reminded_at', type: 'timestamptz', nullable: true })
   lastRemindedAt: Date | null;
 
+  /** E2EE v1 : 0 = historique en clair, 1 = payload/GPS/médias chiffrés côté client. */
+  @Column({ name: 'encryption_version', type: 'int', default: 0 })
+  encryptionVersion: number;
+
+  @Column({ name: 'encrypted_payload', type: 'text', nullable: true })
+  encryptedPayload: string | null;
+
+  @Column({ name: 'encrypted_gps', type: 'text', nullable: true })
+  encryptedGps: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

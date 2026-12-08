@@ -33,17 +33,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.florapin.app.network.dto.BlockedUserDto
 import com.florapin.app.network.dto.FriendshipDto
 import com.florapin.app.ui.components.EmojiIcon
 import com.florapin.app.ui.components.FloraAvatar
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
 
-/**
- * Écran de gestion des amis (NODE-70) : demandes reçues/envoyées, liste d'amis,
- * invitation par identifiant utilisateur. La déconnexion a été déplacée vers
- * l'écran Profil (NODE-97).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FriendsScreen(
@@ -60,7 +56,6 @@ fun FriendsScreen(
     var scanning by remember { mutableStateOf(false) }
     var friendToRemove by remember { mutableStateOf<FriendshipDto?>(null) }
 
-    // Scan plein écran : remplace la liste tant qu'il est actif.
     if (scanning) {
         QrScanScreen(
             onScanned = { payload ->
@@ -82,7 +77,6 @@ fun FriendsScreen(
                 onDismiss = { showQrSheet = false },
             )
         } else {
-            // Identité locale inconnue (rare) : rien à afficher, on referme.
             showQrSheet = false
         }
     }
@@ -169,9 +163,24 @@ fun FriendsScreen(
                     friendship = friendship,
                     secondaryLabel = "Retirer",
                     onSecondary = { friendToRemove = friendship },
-                    // Tap sur la carte d'un ami accepté → son profil (TÂCHE 5.7).
                     onClick = { onOpenProfile(friendship.user.id) },
                 )
+            }
+
+            if (state.blocked.isNotEmpty()) {
+                item {
+                    Text(
+                        "Utilisateurs bloqués",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+                items(state.blocked, key = { "blocked:${it.userId}" }) { blocked ->
+                    BlockedUserRow(
+                        user = blocked,
+                        onUnblock = { viewModel.unblock(blocked.userId) },
+                    )
+                }
             }
 
             if (!state.loading &&
@@ -190,7 +199,38 @@ fun FriendsScreen(
     }
 }
 
-/** Demande une validation explicite avant de mettre fin à une amitié acceptée. */
+@Composable
+private fun BlockedUserRow(
+    user: BlockedUserDto,
+    onUnblock: () -> Unit,
+) {
+    val label = user.displayName.ifBlank { "Utilisateur FloraPin" }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FloraAvatar(
+                avatarUrl = user.avatarUrl,
+                seed = user.userId,
+                contentDescription = "Avatar de $label",
+                modifier = Modifier.size(40.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = onUnblock) {
+                Text("Débloquer")
+            }
+        }
+    }
+}
+
 @Composable
 private fun RemoveFriendDialog(
     friendship: FriendshipDto,
@@ -220,7 +260,6 @@ private fun RemoveFriendDialog(
     )
 }
 
-/** Ajoute un titre de section + ses lignes, seulement si la liste est non vide. */
 private fun androidx.compose.foundation.lazy.LazyListScope.section(
     title: String,
     items: List<FriendshipDto>,
@@ -263,7 +302,6 @@ private fun InviteField(
     }
 }
 
-/** Deux entrées d'ajout par QR code : afficher le sien, ou scanner celui d'un ami. */
 @Composable
 private fun QrActions(
     onShowMyQr: () -> Unit,

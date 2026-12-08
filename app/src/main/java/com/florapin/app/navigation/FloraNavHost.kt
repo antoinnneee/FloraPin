@@ -26,8 +26,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.florapin.app.auth.AuthUiState
 import com.florapin.app.auth.AuthViewModel
+import com.florapin.app.auth.RecoveryKeySetupScreen
+import com.florapin.app.auth.RecoveryKeyUnlockScreen
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.albums.AlbumDetailScreen
 import com.florapin.app.albums.AlbumInvitationScreen
 import com.florapin.app.albums.AlbumsScreen
@@ -100,6 +105,8 @@ private object Routes {
     fun friendProfile(userId: String) = "friend/$userId"
     fun identify(flowerId: String? = null) =
         flowerId?.let { "identify?flowerId=${Uri.encode(it)}" } ?: "identify"
+    fun resetPassword(token: String = "") =
+        if (token.isBlank()) "reset-password" else "reset-password?token=${Uri.encode(token)}"
 }
 
 /**
@@ -245,13 +252,25 @@ fun FloraNavHost(
                 navController.goToNetworkOptions()
             }
 
-            LoginScreen(
-                isLoading = state is AuthUiState.Loading,
-                error = (state as? AuthUiState.Error)?.message,
-                onLogin = authViewModel::login,
-                onSwitchToRegister = { navController.navigate(Routes.REGISTER) },
-                onForgotPassword = { navController.navigate(Routes.FORGOT_PASSWORD) },
-            )
+            when (val current = state) {
+                is AuthUiState.ShowRecoveryCode -> RecoveryKeySetupScreen(
+                    recoveryCode = current.recoveryCode,
+                    onConfirmed = authViewModel::confirmRecoveryCodeShown,
+                )
+                is AuthUiState.NeedsRecoveryCode -> RecoveryKeyUnlockScreen(
+                    isLoading = current.isBusy,
+                    error = current.error,
+                    onSubmitCode = authViewModel::submitRecoveryCode,
+                    onResetVault = authViewModel::resetVault,
+                )
+                else -> LoginScreen(
+                    isLoading = state is AuthUiState.Loading,
+                    error = (state as? AuthUiState.Error)?.message,
+                    onLogin = authViewModel::login,
+                    onSwitchToRegister = { navController.navigate(Routes.REGISTER) },
+                    onForgotPassword = { navController.navigate(Routes.FORGOT_PASSWORD) },
+                )
+            }
         }
 
         composable(Routes.NETWORK_OPTIONS) {
@@ -268,14 +287,8 @@ fun FloraNavHost(
         }
 
         composable(Routes.FORGOT_PASSWORD) {
-            val resetViewModel: PasswordResetViewModel =
-                viewModel(factory = PasswordResetViewModel.factory(context))
-            val state by resetViewModel.state.collectAsStateWithLifecycle()
             ForgotPasswordScreen(
-                isLoading = state.loading,
-                requestSent = state.requestSent,
-                error = state.error,
-                onSubmit = resetViewModel::requestReset,
+                onEnterCode = { navController.navigate(Routes.resetPassword()) },
                 onBackToLogin = { navController.popBackStack() },
             )
         }
@@ -342,17 +355,23 @@ fun FloraNavHost(
                 navController.goToGallery()
             }
 
-            RegisterScreen(
-                isLoading = state is AuthUiState.Loading,
-                error = (state as? AuthUiState.Error)?.message,
-                onRegister = { email, password, displayName, syncEnabled ->
-                    // Mémorise le choix de sync (par appareil) avant l'inscription :
-                    // OnAuthSuccess appelle startSync, qui est no-op si désactivée.
-                    SyncPreferences(context).setEnabled(syncEnabled)
-                    authViewModel.register(email, password, displayName)
-                },
-                onSwitchToLogin = { navController.popBackStack() },
-            )
+            when (val current = state) {
+                is AuthUiState.ShowRecoveryCode -> RecoveryKeySetupScreen(
+                    recoveryCode = current.recoveryCode,
+                    onConfirmed = authViewModel::confirmRecoveryCodeShown,
+                )
+                else -> RegisterScreen(
+                    isLoading = state is AuthUiState.Loading,
+                    error = (state as? AuthUiState.Error)?.message,
+                    onRegister = { email, password, displayName, syncEnabled ->
+                        // Mémorise le choix de sync (par appareil) avant l'inscription :
+                        // OnAuthSuccess appelle startSync, qui est no-op si désactivée.
+                        SyncPreferences(context).setEnabled(syncEnabled)
+                        authViewModel.register(email, password, displayName)
+                    },
+                    onSwitchToLogin = { navController.popBackStack() },
+                )
+            }
         }
 
         composable(Routes.GALLERY) { backStackEntry ->
@@ -469,10 +488,12 @@ fun FloraNavHost(
                 onOpenFlower = { fid -> navController.navigate(Routes.detail(fid)) },
                 onLogout = {
                     // Désenregistre le push tant que les jetons sont valides,
-                    // puis déconnecte.
+                    // puis déconnecte et vide le cache média déchiffré.
                     PushTokenRegistrar.unregister(context)
                     authViewModel.logout {
                         SyncScheduler.cancelAll(context)
+                        MediaKeyRegistry.clear()
+                        clearImageCache(context)
                         navController.goToLogin()
                     }
                 },
@@ -480,6 +501,8 @@ fun FloraNavHost(
                     // Le compte (et ses device tokens) est déjà purgé côté serveur :
                     // on annule la sync locale et on retourne à Login.
                     SyncScheduler.cancelAll(context)
+                    MediaKeyRegistry.clear()
+                    clearImageCache(context)
                     navController.goToLogin()
                 },
             )
@@ -614,6 +637,16 @@ private suspend fun routeFromNotification(
         "flower_shared" ->
             navController.navigateToTab(Routes.FEED)
         else -> navController.navigateToTab(homeRoute)
+    }
+}
+
+/** Vide les caches Coil (mémoire et disque) lors d'une déconnexion. */
+@OptIn(ExperimentalCoilApi::class)
+private fun clearImageCache(context: android.content.Context) {
+    runCatching {
+        val loader = context.imageLoader
+        loader.memoryCache?.clear()
+        loader.diskCache?.clear()
     }
 }
 

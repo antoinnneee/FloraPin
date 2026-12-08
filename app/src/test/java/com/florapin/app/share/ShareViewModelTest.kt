@@ -45,6 +45,9 @@ private class FakeFriendshipsApi(private val data: List<FriendshipDto>) : Friend
     override suspend fun profile(id: String): com.florapin.app.network.dto.FriendProfileDto =
         throw UnsupportedOperationException()
     override suspend fun remove(id: String) = Response.success<Unit>(null)
+    override suspend fun listBlocked(): List<com.florapin.app.network.dto.BlockedUserDto> = emptyList()
+    override suspend fun block(userId: String): Response<Unit> = Response.success(Unit)
+    override suspend fun unblock(userId: String): Response<Unit> = Response.success(Unit)
 }
 
 private class FakeSharesApi(initial: List<ShareDto> = emptyList()) : SharesApi {

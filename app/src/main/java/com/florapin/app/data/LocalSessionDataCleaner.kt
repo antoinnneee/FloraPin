@@ -1,15 +1,17 @@
 package com.florapin.app.data
 
 import android.content.Context
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.florapin.app.capture.PhotoStorage
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.network.auth.SessionDataCleaner
 import com.florapin.app.sync.LastSyncStore
 import com.florapin.app.sync.PrefsLastSyncStore
 
 /**
  * Purge des données locales (table `flowers`, fichiers images du stockage privé,
- * curseur de sync). Utilisé à la suppression de compte (NODE-93). Le logout, lui,
- * conserve désormais les photos sur l'appareil (réglage de sync optionnel).
+ * curseur de sync, clés E2EE et cache Coil). Utilisé à la suppression de compte.
  */
 class LocalSessionDataCleaner(
     private val context: Context,
@@ -20,6 +22,7 @@ class LocalSessionDataCleaner(
     private val lastSync: LastSyncStore,
 ) : SessionDataCleaner {
 
+    @OptIn(ExperimentalCoilApi::class)
     override suspend fun clearLocalData() {
         flowers.deleteAll()
         albums.deleteAll()
@@ -27,6 +30,12 @@ class LocalSessionDataCleaner(
         saved.deleteAll()
         PhotoStorage.clearAll(context)
         lastSync.clear()
+        MediaKeyRegistry.clear()
+        runCatching {
+            val loader = context.imageLoader
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }
     }
 
     companion object {

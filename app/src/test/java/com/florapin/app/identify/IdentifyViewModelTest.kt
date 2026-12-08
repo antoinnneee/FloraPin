@@ -70,12 +70,12 @@ private class FakeIdentificationApi(
         body: ProposeSpeciesRequest,
     ): SpeciesProposalDto {
         if (failPropose) throw RuntimeException("échec")
-        proposed += flowerId to body.species
+        proposed += flowerId to body.species.orEmpty()
         return SpeciesProposalDto(
             id = "p-$flowerId",
             flowerId = flowerId,
             proposedBy = "me",
-            species = body.species,
+            species = body.species.orEmpty(),
             status = "pending",
             createdAt = "t",
         )
@@ -87,6 +87,7 @@ private class FakeIdentificationApi(
     override suspend fun acceptProposal(
         flowerId: String,
         proposalId: String,
+        body: com.florapin.app.network.dto.AcceptProposalRequest,
     ): SpeciesProposalDto = throw UnsupportedOperationException()
 
     override suspend fun thankProposal(

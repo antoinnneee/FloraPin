@@ -4,9 +4,9 @@ package com.florapin.app.network.auth
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import android.util.Base64
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -51,6 +51,31 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         prefs.edit().putString(KEY_DISPLAY_NAME, displayName).apply()
     }
 
+    override fun identityPublicKey(): String? = prefs.getString(KEY_IDENTITY_PUBLIC, null)
+
+    override fun identityPrivateKey(): String? = prefs.getString(KEY_IDENTITY_PRIVATE, null)
+
+    override fun saveIdentityKeys(publicKey: String, privateKey: String) {
+        val editor = prefs.edit()
+            .putString(KEY_IDENTITY_PUBLIC, publicKey)
+            .putString(KEY_IDENTITY_PRIVATE, privateKey)
+        if (prefs.contains(KEY_OFFLINE_EMAIL)) {
+            editor
+                .putString(KEY_OFFLINE_IDENTITY_PUBLIC, publicKey)
+                .putString(KEY_OFFLINE_IDENTITY_PRIVATE, privateKey)
+        }
+        editor.apply()
+    }
+
+    override fun clearIdentityKeys() {
+        prefs.edit()
+            .remove(KEY_IDENTITY_PUBLIC)
+            .remove(KEY_IDENTITY_PRIVATE)
+            .remove(KEY_OFFLINE_IDENTITY_PUBLIC)
+            .remove(KEY_OFFLINE_IDENTITY_PRIVATE)
+            .apply()
+    }
+
     override fun clear() {
         // La déconnexion termine la session réseau mais conserve le vérificateur
         // du dernier compte pour permettre une reconnexion locale hors-ligne.
@@ -59,6 +84,8 @@ class EncryptedTokenStore(context: Context) : TokenStore {
             .remove(KEY_REFRESH)
             .remove(KEY_USER_ID)
             .remove(KEY_DISPLAY_NAME)
+            .remove(KEY_IDENTITY_PUBLIC)
+            .remove(KEY_IDENTITY_PRIVATE)
             .apply()
     }
 
@@ -69,7 +96,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     ) {
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
         val verifier = derivePassword(password, salt)
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_OFFLINE_EMAIL, email.normalizedEmail())
             .putString(KEY_OFFLINE_USER_ID, profile.id)
             .putString(KEY_OFFLINE_DISPLAY_NAME, profile.displayName)
@@ -78,7 +105,14 @@ class EncryptedTokenStore(context: Context) : TokenStore {
             .putString(KEY_OFFLINE_AVATAR_URL, profile.avatarUrl)
             .putString(KEY_OFFLINE_SALT, salt.base64())
             .putString(KEY_OFFLINE_VERIFIER, verifier.base64())
-            .apply()
+        val pub = identityPublicKey()
+        val priv = identityPrivateKey()
+        if (!pub.isNullOrBlank() && !priv.isNullOrBlank()) {
+            editor
+                .putString(KEY_OFFLINE_IDENTITY_PUBLIC, pub)
+                .putString(KEY_OFFLINE_IDENTITY_PRIVATE, priv)
+        }
+        editor.apply()
     }
 
     override fun offlineLogin(email: String, password: String): OfflineLoginProfile? =
@@ -89,6 +123,14 @@ class EncryptedTokenStore(context: Context) : TokenStore {
             val expected = prefs.getString(KEY_OFFLINE_VERIFIER, null)?.decodeBase64() ?: return null
             val actual = derivePassword(password, salt)
             if (!MessageDigest.isEqual(expected, actual)) return null
+            val offlinePub = prefs.getString(KEY_OFFLINE_IDENTITY_PUBLIC, null)
+            val offlinePriv = prefs.getString(KEY_OFFLINE_IDENTITY_PRIVATE, null)
+            if (!offlinePub.isNullOrBlank() && !offlinePriv.isNullOrBlank()) {
+                prefs.edit()
+                    .putString(KEY_IDENTITY_PUBLIC, offlinePub)
+                    .putString(KEY_IDENTITY_PRIVATE, offlinePriv)
+                    .apply()
+            }
             OfflineLoginProfile(
                 id = prefs.getString(KEY_OFFLINE_USER_ID, null) ?: return null,
                 email = cachedEmail,
@@ -118,6 +160,10 @@ class EncryptedTokenStore(context: Context) : TokenStore {
             .remove(KEY_OFFLINE_AVATAR_URL)
             .remove(KEY_OFFLINE_SALT)
             .remove(KEY_OFFLINE_VERIFIER)
+            .remove(KEY_OFFLINE_IDENTITY_PUBLIC)
+            .remove(KEY_OFFLINE_IDENTITY_PRIVATE)
+            .remove(KEY_IDENTITY_PUBLIC)
+            .remove(KEY_IDENTITY_PRIVATE)
             .apply()
     }
 
@@ -180,6 +226,10 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         const val KEY_OFFLINE_AVATAR_URL = "offline_avatar_url"
         const val KEY_OFFLINE_SALT = "offline_password_salt"
         const val KEY_OFFLINE_VERIFIER = "offline_password_verifier"
+        const val KEY_IDENTITY_PUBLIC = "identity_public_key"
+        const val KEY_IDENTITY_PRIVATE = "identity_private_key"
+        const val KEY_OFFLINE_IDENTITY_PUBLIC = "offline_identity_public_key"
+        const val KEY_OFFLINE_IDENTITY_PRIVATE = "offline_identity_private_key"
         const val SALT_BYTES = 16
         const val PBKDF2_ITERATIONS = 120_000
         const val HASH_BITS = 256

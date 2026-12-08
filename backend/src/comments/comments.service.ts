@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -12,13 +13,6 @@ import { SharesService } from '../shares/shares.service';
 import { UsersService } from '../users/users.service';
 import { FlowerComment } from './flower-comment.entity';
 
-/**
- * Encodage d'une mention dans le corps d'un commentaire : `@[userId]`. On stocke
- * l'IDENTIFIANT (jamais le nom d'affichage) afin qu'un renommage (TÂCHE 1.7) ne
- * casse pas la mention — le nom est résolu au moment de l'affichage (`mentions`).
- * Le motif ne matche que des UUID pour ne pas confondre un texte quelconque
- * (`@[note]`) avec une mention.
- */
 const MENTION_PATTERN =
   /@\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]/gi;
 
@@ -59,11 +53,17 @@ export interface CommentResponse {
   replyToAuthorName: string | null;
   /** Texte du commentaire cité (`null` si sans réponse). */
   replyToBody: string | null;
-  /**
-   * Personnes mentionnées (`@[userId]`) dans `body`, avec leur nom d'affichage
-   * courant — pour rendre `@Nom` côté client sans figer le nom (cf. 1.7).
-   */
   mentions: CommentMention[];
+  encryptionVersion: number;
+  encryptedBody: string | null;
+  replyToEncryptionVersion: number | null;
+  replyToEncryptedBody: string | null;
+}
+
+export interface CommentE2eeInput {
+  encryptionVersion?: number;
+  encryptedBody?: string;
+  mentionedUserIds?: string[];
 }
 
 /**
@@ -84,22 +84,28 @@ export class CommentsService {
     private readonly friendships: FriendshipsService,
   ) {}
 
-  /**
-   * Poste un commentaire sur une fleur visible par l'auteur. Notifie le
-   * propriétaire. Si [replyToId] est fourni, le commentaire répond à un autre :
-   * le fil est volontairement à un seul niveau, donc une réponse à une réponse
-   * est aplatie pour pointer la racine.
-   */
   async post(
     authorId: string,
     flowerId: string,
     body: string,
     replyToId?: string,
+    e2ee?: CommentE2eeInput,
   ): Promise<CommentResponse> {
-    const flower = await this.visibleFlowerOrThrow(authorId, flowerId);
+    const isE2ee = e2ee?.encryptionVersion === 1;
+    const encryptedBody = e2ee?.encryptedBody?.trim() ?? '';
+    if (isE2ee) {
+      if (!encryptedBody) {
+        throw new BadRequestException('Commentaire chiffré vide.');
+      }
+    } else if (!body || body.length < 1) {
+      throw new BadRequestException('Le commentaire ne peut pas être vide.');
+    }
 
-    // Réponse citée : la cible doit exister sur la MÊME fleur. On aplatit vers
-    // la racine (fil à un seul niveau) et on garde le parent pour la citation.
+    const flower = await this.visibleFlowerOrThrow(authorId, flowerId);
+    if (await this.isBlockedBetween(authorId, flower.ownerId)) {
+      throw new ForbiddenException('Interaction impossible avec cet utilisateur.');
+    }
+
     let parent: FlowerComment | null = null;
     if (replyToId) {
       parent = await this.rootParentOrThrow(flowerId, replyToId);
@@ -109,13 +115,13 @@ export class CommentsService {
       this.comments.create({
         flowerId,
         authoredBy: authorId,
-        body,
+        body: isE2ee ? '' : body,
+        encryptionVersion: isE2ee ? 1 : 0,
+        encryptedBody: isE2ee ? encryptedBody : null,
         replyToId: parent?.id ?? null,
       }),
     );
 
-    // Notifie le propriétaire (sauf auto-commentaire) — best-effort : le
-    // commentaire est déjà persisté, un échec de notification ne doit pas 500.
     if (flower.ownerId !== authorId) {
       await this.notifications.createSafe(flower.ownerId, 'flower_commented', {
         flowerId,
@@ -124,8 +130,9 @@ export class CommentsService {
       });
     }
 
-    // Mentions @ami : notifie les amis mentionnés (best-effort, comme ci-dessus).
-    const mentionIds = parseMentionIds(body);
+    const mentionIds = isE2ee
+      ? [...new Set((e2ee?.mentionedUserIds ?? []).map((id) => id.toLowerCase()))]
+      : parseMentionIds(body);
     await this.notifyMentions(authorId, flower, saved.id, mentionIds, []);
 
     const authorName = (await this.users.findById(authorId))?.displayName ?? '';
@@ -138,24 +145,18 @@ export class CommentsService {
       authorId,
       flower.ownerId,
       authorName,
-      {
-        authorName: replyToAuthorName,
-        body: parent?.body ?? null,
-      },
+      parent
+        ? {
+            authorName: replyToAuthorName,
+            body: parent.body,
+            encryptionVersion: parent.encryptionVersion ?? 0,
+            encryptedBody: parent.encryptedBody ?? null,
+          }
+        : null,
       mentions,
     );
   }
 
-  /**
-   * Notifie les amis mentionnés (`@[userId]`) d'un commentaire. On ne notifie que
-   * les mentions NOUVELLES ([previousIds] évite de re-pinguer à chaque édition),
-   * en excluant l'auteur et le propriétaire de la fleur (déjà averti par
-   * `flower_commented`). On restreint au réseau d'amis acceptés de l'auteur ET
-   * aux personnes qui peuvent réellement ouvrir la fleur : un ami mentionné
-   * sans partage ni autre droit d'accès ne reçoit donc aucune notification.
-   * Cette double vérification écarte aussi un id arbitraire injecté. Best-effort
-   * (createSafe) : le commentaire est déjà persisté.
-   */
   private async notifyMentions(
     authorId: string,
     flower: Flower,
@@ -182,7 +183,6 @@ export class CommentsService {
     }
   }
 
-  /** Résout les noms d'affichage COURANTS des ids mentionnés (batch, sans N+1). */
   private async resolveMentions(ids: string[]): Promise<CommentMention[]> {
     if (ids.length === 0) return [];
     const users = await this.users.findByIds(ids);
@@ -193,11 +193,6 @@ export class CommentsService {
     }));
   }
 
-  /**
-   * Charge le commentaire racine visé par une réponse. La cible doit appartenir
-   * à la même fleur ; si elle est elle-même une réponse, on remonte à sa racine
-   * (aplatissement, fil à un seul niveau).
-   */
   private async rootParentOrThrow(
     flowerId: string,
     targetId: string,
@@ -214,8 +209,6 @@ export class CommentsService {
     const root = await this.comments.findOne({
       where: { id: target.replyToId, flowerId },
     });
-    // La racine devrait toujours exister (cascade FK) ; repli défensif sur la
-    // cible directe si l'intégrité était rompue.
     return root ?? target;
   }
 
@@ -225,12 +218,13 @@ export class CommentsService {
     flowerId: string,
   ): Promise<CommentResponse[]> {
     const flower = await this.visibleFlowerOrThrow(viewerId, flowerId);
-    const comments = await this.comments.find({
+    const blocked = await this.blockedSet(viewerId);
+    const allComments = await this.comments.find({
       where: { flowerId },
       order: { createdAt: 'ASC' },
     });
-    // Batch des utilisateurs : auteurs ET personnes mentionnées, en une requête
-    // (au lieu d'un users.findById par commentaire / mention — N+1).
+    const comments = allComments.filter((c) => !blocked.has(c.authoredBy));
+
     const mentionIdsByComment = new Map(
       comments.map((c) => [c.id, parseMentionIds(c.body)]),
     );
@@ -242,8 +236,6 @@ export class CommentsService {
     ];
     const users = await this.users.findByIds(userIds);
     const nameById = new Map(users.map((u) => [u.id, u.displayName]));
-    // Résolution de la citation : le parent est forcément un commentaire de la
-    // même fleur, donc déjà dans `comments` (aplatissement à un seul niveau).
     const byId = new Map(comments.map((c) => [c.id, c]));
     return comments.map((c) => {
       const parent = c.replyToId ? byId.get(c.replyToId) : undefined;
@@ -260,6 +252,8 @@ export class CommentsService {
           ? {
               authorName: nameById.get(parent.authoredBy) ?? '',
               body: parent.body,
+              encryptionVersion: parent.encryptionVersion ?? 0,
+              encryptedBody: parent.encryptedBody ?? null,
             }
           : null,
         mentions,
@@ -273,11 +267,19 @@ export class CommentsService {
     flowerId: string,
     commentId: string,
     body: string,
+    e2ee?: CommentE2eeInput,
   ): Promise<CommentResponse> {
-    const flower = await this.flowers.findOne({ where: { id: flowerId } });
-    if (!flower) {
-      throw new NotFoundException('Fleur introuvable.');
+    const isE2ee = e2ee?.encryptionVersion === 1;
+    const encryptedBody = e2ee?.encryptedBody?.trim() ?? '';
+    if (isE2ee) {
+      if (!encryptedBody) {
+        throw new BadRequestException('Commentaire chiffré vide.');
+      }
+    } else if (!body || body.length < 1) {
+      throw new BadRequestException('Le commentaire ne peut pas être vide.');
     }
+
+    const flower = await this.visibleFlowerOrThrow(viewerId, flowerId);
     const comment = await this.comments.findOne({
       where: { id: commentId, flowerId },
     });
@@ -287,14 +289,22 @@ export class CommentsService {
     if (comment.authoredBy !== viewerId) {
       throw new ForbiddenException('Édition non autorisée.');
     }
-    // Mentions déjà présentes AVANT l'édition : on ne re-pingue pas les amis
-    // déjà mentionnés, seulement ceux ajoutés par cette modification.
     const previousMentionIds = parseMentionIds(comment.body);
-    comment.body = body;
+    if (isE2ee) {
+      comment.body = '';
+      comment.encryptionVersion = 1;
+      comment.encryptedBody = encryptedBody;
+    } else {
+      comment.body = body;
+      comment.encryptionVersion = 0;
+      comment.encryptedBody = null;
+    }
     comment.editedAt = new Date();
     const saved = await this.comments.save(comment);
 
-    const mentionIds = parseMentionIds(body);
+    const mentionIds = isE2ee
+      ? [...new Set((e2ee?.mentionedUserIds ?? []).map((id) => id.toLowerCase()))]
+      : parseMentionIds(body);
     await this.notifyMentions(
       viewerId,
       flower,
@@ -305,7 +315,6 @@ export class CommentsService {
 
     const authorName =
       (await this.users.findById(comment.authoredBy))?.displayName ?? '';
-    // Préserve la citation existante : l'édition ne change pas le parent.
     const parent = saved.replyToId
       ? await this.comments.findOne({
           where: { id: saved.replyToId, flowerId },
@@ -316,6 +325,8 @@ export class CommentsService {
           authorName:
             (await this.users.findById(parent.authoredBy))?.displayName ?? '',
           body: parent.body,
+          encryptionVersion: parent.encryptionVersion ?? 0,
+          encryptedBody: parent.encryptedBody ?? null,
         }
       : null;
     const mentions = await this.resolveMentions(mentionIds);
@@ -351,17 +362,17 @@ export class CommentsService {
     await this.comments.delete(comment.id);
   }
 
-  /**
-   * Assemble la réponse d'un commentaire à partir d'un nom d'auteur déjà résolu.
-   * [replyTo] porte la citation du commentaire parent (nom + texte), `null` pour
-   * un commentaire de premier niveau.
-   */
   private buildResponse(
     c: FlowerComment,
     viewerId: string,
     ownerId: string,
     authorName: string,
-    replyTo: { authorName: string | null; body: string | null } | null = null,
+    replyTo: {
+      authorName: string | null;
+      body: string | null;
+      encryptionVersion?: number;
+      encryptedBody?: string | null;
+    } | null = null,
     mentions: CommentMention[] = [],
   ): CommentResponse {
     return {
@@ -378,19 +389,13 @@ export class CommentsService {
       replyToAuthorName: replyTo?.authorName ?? null,
       replyToBody: replyTo?.body ?? null,
       mentions,
+      encryptionVersion: c.encryptionVersion ?? 0,
+      encryptedBody: c.encryptedBody ?? null,
+      replyToEncryptionVersion: replyTo ? (replyTo.encryptionVersion ?? 0) : null,
+      replyToEncryptedBody: replyTo ? (replyTo.encryptedBody ?? null) : null,
     };
   }
 
-  /**
-   * Vérifie que [viewerId] peut participer au fil de la fleur. Deux périmètres se
-   * cumulent :
-   * - il voit la fleur (propriétaire, partage ciblé, ou diffusion réseau) —
-   *   `SharesService.isVisibleTo`, partagé avec les cœurs ;
-   * - OU la fleur est ouverte à l'identification et il fait partie du réseau
-   *   d'amis sollicités — `SharesService.needsIdentificationVisibleTo`. On peut
-   *   ainsi discuter d'une demande d'identification (environnement, demander une
-   *   photo supplémentaire…) même sans partage ciblé ni publication au flux.
-   */
   private async visibleFlowerOrThrow(
     viewerId: string,
     flowerId: string,
@@ -406,11 +411,6 @@ export class CommentsService {
     return flower;
   }
 
-  /**
-   * Droit commun à la lecture, au commentaire et aux notifications de mention.
-   * Garder ce contrôle en un seul point empêche d'avertir quelqu'un qui ne
-   * pourrait ensuite pas ouvrir la fleur depuis la notification.
-   */
   private async canParticipateInFlower(
     viewerId: string,
     flower: Flower,
@@ -419,5 +419,23 @@ export class CommentsService {
       (await this.shares.isVisibleTo(viewerId, flower)) ||
       (await this.shares.needsIdentificationVisibleTo(viewerId, flower))
     );
+  }
+
+  private async isBlockedBetween(a: string, b: string): Promise<boolean> {
+    if (a === b) return false;
+    const friendshipsWithBlock = this.friendships as Partial<
+      Pick<FriendshipsService, 'isBlockedBetween'>
+    >;
+    return friendshipsWithBlock.isBlockedBetween
+      ? await friendshipsWithBlock.isBlockedBetween(a, b)
+      : false;
+  }
+
+  private async blockedSet(userId: string): Promise<Set<string>> {
+    const friendshipsWithBlock = this.friendships as Partial<
+      Pick<FriendshipsService, 'blockedUserIds'>
+    >;
+    if (!friendshipsWithBlock.blockedUserIds) return new Set();
+    return new Set(await friendshipsWithBlock.blockedUserIds(userId));
   }
 }

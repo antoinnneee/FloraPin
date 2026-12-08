@@ -3,11 +3,13 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Album } from '../albums/album.entity';
 import { AlbumPermission } from '../albums/album-permission.entity';
+import { CryptoService } from '../crypto/crypto.service';
 import { FriendshipsService } from '../friendships/friendships.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
@@ -57,6 +59,7 @@ export class GroupsService {
     private readonly users: UsersService,
     private readonly friendships: FriendshipsService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly crypto?: CryptoService,
   ) {}
 
   /**
@@ -146,6 +149,9 @@ export class GroupsService {
     if (!invitee) {
       throw new NotFoundException('Utilisateur introuvable.');
     }
+    if (await this.friendships.isBlockedBetween(inviterId, dto.userId)) {
+      throw new ForbiddenException('On ne peut inviter que ses amis.');
+    }
     const friendship = await this.friendships.acceptedBetween(
       inviterId,
       dto.userId,
@@ -228,12 +234,24 @@ export class GroupsService {
     }
     await this.members.remove(membership);
     // Purge les droits « au cas par cas » de ce membre sur les albums du groupe.
-    const albums = await this.albums.find({ where: { groupId } });
+    const albums = await this.albums.find({
+      where: { groupId },
+      relations: { flowers: true },
+    });
+    const flowerIdsToRevoke: string[] = [];
     for (const album of albums) {
       await this.albumPermissions.delete({
         albumId: album.id,
         userId: targetUserId,
       });
+      for (const f of album.flowers ?? []) {
+        if (f.ownerId !== targetUserId) {
+          flowerIdsToRevoke.push(f.id);
+        }
+      }
+    }
+    if (this.crypto && flowerIdsToRevoke.length > 0) {
+      await this.crypto.revokeKeysForFlowers(flowerIdsToRevoke, targetUserId);
     }
   }
 

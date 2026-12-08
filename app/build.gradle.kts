@@ -46,6 +46,12 @@ val privacyPolicyUrl: String = run {
         ?: System.getenv("PRIVACY_POLICY_URL")
         ?: "https://florapin.pattounecorp.ovh/politique-de-confidentialite"
 }
+val termsUrl: String = run {
+    val props = Properties()
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) localFile.inputStream().use { props.load(it) }
+    props.getProperty("TERMS_URL") ?: System.getenv("TERMS_URL") ?: "https://florapin.pattounecorp.ovh/cgu"
+}
 
 // Secrets de signature release, lus depuis keystore.properties (gitignoré) ou
 // des variables d'environnement (CI). Absents en dev/POC : le build release
@@ -80,9 +86,11 @@ android {
 
         buildConfigField("String", "MAPTILER_API_KEY", "\"$maptilerApiKey\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicyUrl\"")
-        // Toute la bêta bénéficie du profil photo premium. À désactiver lorsque
-        // le véritable droit premium sera fourni par le compte en version stable.
-        buildConfigField("boolean", "PREMIUM_FOR_ALL_BETA", "true")
+        buildConfigField("String", "TERMS_URL", "\"$termsUrl\"")
+        // Toute la V1 publique bénéficie du profil photo haute qualité (Premium).
+        // À désactiver lorsqu'un droit premium distinct sera géré par compte.
+        buildConfigField("String", "SUPPORT_EMAIL", "\"contact@florapin.pattounecorp.ovh\"")
+        buildConfigField("boolean", "PREMIUM_FOR_ALL_V1", "true")
     }
 
     signingConfigs {

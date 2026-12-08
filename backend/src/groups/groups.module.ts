@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AlbumPermission } from '../albums/album-permission.entity';
 import { Album } from '../albums/album.entity';
+import { CryptoModule } from '../crypto/crypto.module';
 import { FriendshipsModule } from '../friendships/friendships.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { UsersModule } from '../users/users.module';
@@ -16,6 +17,7 @@ import { GroupMember } from './group-member.entity';
     UsersModule,
     FriendshipsModule,
     NotificationsModule,
+    CryptoModule,
   ],
   controllers: [GroupsController],
   providers: [GroupsService],

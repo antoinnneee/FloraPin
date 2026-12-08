@@ -3,6 +3,7 @@ package com.florapin.app.auth
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -71,8 +72,26 @@ class AuthScreensTest {
         compose.onNodeWithText("Email").performTextInput("a@b.c")
         compose.onNodeWithText("Nom affiché").performTextInput("Alice")
         compose.onNodeWithText("Mot de passe (8+ caractères)").performTextInput("court")
+        compose.onNodeWithTag("terms_checkbox").performClick()
 
-        // < 8 caractères : soumission désactivée.
+        compose.onNodeWithText("Créer mon compte").assertIsNotEnabled()
+    }
+
+    @Test
+    fun register_submitDisabledUntilTermsAccepted() {
+        compose.setContent {
+            RegisterScreen(
+                isLoading = false,
+                error = null,
+                onRegister = { _, _, _, _ -> },
+                onSwitchToLogin = {},
+            )
+        }
+
+        compose.onNodeWithText("Email").performTextInput("a@b.c")
+        compose.onNodeWithText("Nom affiché").performTextInput("Alice")
+        compose.onNodeWithText("Mot de passe (8+ caractères)").performTextInput("longpass")
+
         compose.onNodeWithText("Créer mon compte").assertIsNotEnabled()
     }
 
@@ -91,6 +110,7 @@ class AuthScreensTest {
         compose.onNodeWithText("Email").performTextInput("a@b.c")
         compose.onNodeWithText("Nom affiché").performTextInput("Alice")
         compose.onNodeWithText("Mot de passe (8+ caractères)").performTextInput("longpass")
+        compose.onNodeWithTag("terms_checkbox").performClick()
 
         compose.onNodeWithText("Créer mon compte").assertIsEnabled()
         compose.onNodeWithText("Créer mon compte").performClick()

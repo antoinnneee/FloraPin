@@ -1,13 +1,27 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import {
+  decryptBlob,
+  decryptText,
+  isEncryptedBlob,
+  isEncryptedText,
+} from '../crypto/e2ee.util';
 import { StorageService } from '../storage/storage.service';
+import { ResolveReportAction } from './dto/resolve-report.dto';
 
 const MONITORED_TABLES = [
   'users',
+  'user_keys',
   'refresh_tokens',
   'password_reset_tokens',
   'email_verification_tokens',
   'flowers',
+  'flower_keys',
   'flower_photos',
   'albums',
   'flower_albums',
@@ -23,25 +37,13 @@ const MONITORED_TABLES = [
   'species_proposals',
   'device_tokens',
   'client_logs',
+  'abuse_reports',
 ] as const;
 
-interface ImageRow {
-  kind: 'flower' | 'photo' | 'avatar';
-  id: string;
-  ownerId: string;
-  ownerName: string;
-  imageKey: string;
-  thumbnailKey: string | null;
-  label: string | null;
-  createdAt: Date;
-}
-
-/** Ligne d'un `SELECT COUNT(*)::int AS count`. */
 interface CountRow {
   count: number;
 }
 
-/** Ligne de la synthèse `pg_database_size` / `pg_stat_activity`. */
 interface DatabaseStatsRow {
   sizeBytes: string;
   connections: number;
@@ -58,6 +60,7 @@ export interface RecentUserRow {
 export interface RecentFlowerRow {
   id: string;
   species: string | null;
+  encryptionVersion: number;
   visibility: string;
   createdAt: Date;
   needsIdentification: boolean;
@@ -81,6 +84,52 @@ export interface ClientLogRow {
   email: string;
 }
 
+interface ReportQueryRow {
+  id: string;
+  targetType: 'flower' | 'comment' | 'user';
+  reason: string;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  disclosedContentKey: string | null;
+  resolutionNote: string | null;
+  resolvedAt: Date | null;
+  createdAt: Date;
+  reporterId: string;
+  reporterName: string;
+  targetUserId: string;
+  targetUserName: string;
+  targetSuspendedAt: Date | null;
+  flowerId: string | null;
+  flowerEncryptionVersion: number | null;
+  flowerSpecies: string | null;
+  flowerNotes: string | null;
+  flowerEncryptedPayload: string | null;
+  flowerImageKey: string | null;
+  commentId: string | null;
+  commentEncryptionVersion: number | null;
+  commentBody: string | null;
+  commentEncryptedBody: string | null;
+}
+
+interface ReportMediaRow {
+  id: string;
+  status: string;
+  disclosedContentKey: string | null;
+  flowerId: string | null;
+  imageKey: string | null;
+  encryptionVersion: number | null;
+}
+
+interface ReportTargetRow {
+  id: string;
+  targetType: string;
+  targetUserId: string;
+  flowerId: string | null;
+  commentId: string | null;
+  imageKey: string | null;
+  thumbnailKey: string | null;
+}
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -88,15 +137,7 @@ export class AdminService {
     private readonly storage: StorageService,
   ) {}
 
-  /**
-   * `DataSource.query` est typé `Promise<any>` : ce passage-plat rétablit un
-   * type de ligne explicite au lieu de propager `any` dans tout le service.
-   * Le type demandé n'est PAS vérifié à l'exécution — il doit rester aligné
-   * sur les alias du SELECT.
-   */
   private async rows<T>(sql: string, parameters?: unknown[]): Promise<T[]> {
-    // Étape par `unknown` : sans elle, le `any` de `query` se propagerait au
-    // retour et l'assertion serait considérée comme sans effet.
     const result: unknown = await this.dataSource.query(sql, parameters);
     return result as T[];
   }
@@ -104,7 +145,6 @@ export class AdminService {
   async overview() {
     const tableEntries = await Promise.all(
       MONITORED_TABLES.map(async (table) => {
-        // Les identifiants viennent exclusivement de la constante ci-dessus.
         const [row] = await this.rows<CountRow>(
           `SELECT COUNT(*)::int AS count FROM "${table}"`,
         );
@@ -122,14 +162,23 @@ export class AdminService {
         email_verified AS "emailVerified", created_at AS "createdAt"
       FROM users ORDER BY created_at DESC LIMIT 10
     `);
-    const recentFlowers = await this.rows<RecentFlowerRow>(`
-      SELECT f.id, f.species, f.visibility, f.created_at AS "createdAt",
+    const recentFlowersRaw = await this.rows<RecentFlowerRow>(`
+      SELECT f.id, f.species, f.encryption_version AS "encryptionVersion",
+        f.visibility, f.created_at AS "createdAt",
         f.needs_identification AS "needsIdentification",
         u.display_name AS "ownerName"
       FROM flowers f JOIN users u ON u.id = f.owner_id
       WHERE f.deleted_at IS NULL
       ORDER BY f.created_at DESC LIMIT 10
     `);
+    const recentFlowers = recentFlowersRaw.map((f) => ({
+      id: f.id,
+      species: f.encryptionVersion === 1 ? 'Chiffrée (E2EE)' : f.species,
+      visibility: f.visibility,
+      createdAt: f.createdAt,
+      needsIdentification: f.needsIdentification,
+      ownerName: f.ownerName,
+    }));
 
     return {
       generatedAt: new Date().toISOString(),
@@ -144,59 +193,134 @@ export class AdminService {
     };
   }
 
-  async images(requestedPage: number, requestedPageSize: number) {
+  async reports(
+    status: string = 'open',
+    requestedPage = 1,
+    requestedPageSize = 20,
+  ) {
+    const validStatus = ['open', 'resolved', 'dismissed', 'all'].includes(
+      status,
+    )
+      ? status
+      : 'open';
     const page = Math.max(1, requestedPage || 1);
-    const pageSize = Math.min(100, Math.max(1, requestedPageSize || 24));
+    const pageSize = Math.min(50, Math.max(1, requestedPageSize || 20));
     const offset = (page - 1) * pageSize;
-    const imageCandidates = `
-      SELECT 'flower' AS kind, f.id, f.owner_id AS "ownerId",
-        u.display_name AS "ownerName", f.image_key AS "imageKey",
-        f.thumbnail_key AS "thumbnailKey", f.species AS label,
-        f.created_at AS "createdAt"
-      FROM flowers f JOIN users u ON u.id = f.owner_id
-      WHERE f.deleted_at IS NULL
-      UNION ALL
-      SELECT 'photo' AS kind, p.id, f.owner_id AS "ownerId",
-        u.display_name AS "ownerName", p.image_key AS "imageKey",
-        p.thumbnail_key AS "thumbnailKey", f.species AS label,
-        p.created_at AS "createdAt"
-      FROM flower_photos p
-      JOIN flowers f ON f.id = p.flower_id
-      JOIN users u ON u.id = f.owner_id
-      WHERE f.deleted_at IS NULL
-      UNION ALL
-      SELECT 'avatar' AS kind, u.id, u.id AS "ownerId",
-        u.display_name AS "ownerName", u.avatar_key AS "imageKey",
-        NULL AS "thumbnailKey", 'Avatar' AS label,
-        u.updated_at AS "createdAt"
-      FROM users u WHERE u.avatar_key IS NOT NULL
-    `;
-    // La photo de couverture est référencée deux fois dans le modèle :
-    // `flowers.image_key` et une ligne `flower_photos`. L'inventaire représente
-    // les objets du stockage, donc une même clé ne doit produire qu'une carte.
-    // On privilégie la fleur principale, plus parlante dans le dashboard.
-    const imageUnion = `
-      SELECT DISTINCT ON ("imageKey") *
-      FROM (${imageCandidates}) candidates
-      ORDER BY "imageKey",
-        CASE kind WHEN 'flower' THEN 0 WHEN 'photo' THEN 1 ELSE 2 END,
-        "createdAt" DESC
-    `;
+
+    const whereClause = validStatus === 'all' ? '' : 'WHERE r.status = $1';
+    const countParams = validStatus === 'all' ? [] : [validStatus];
     const [countRow] = await this.rows<CountRow>(
-      `SELECT COUNT(*)::int AS count FROM (${imageUnion}) images`,
+      `SELECT COUNT(*)::int AS count FROM abuse_reports r ${whereClause}`,
+      countParams,
     );
-    const rows = await this.rows<ImageRow>(
-      `SELECT * FROM (${imageUnion}) images
-       ORDER BY "createdAt" DESC LIMIT $1 OFFSET $2`,
-      [pageSize, offset],
+
+    const queryParams =
+      validStatus === 'all'
+        ? [pageSize, offset]
+        : [validStatus, pageSize, offset];
+    const limitOffset =
+      validStatus === 'all' ? 'LIMIT $1 OFFSET $2' : 'LIMIT $2 OFFSET $3';
+
+    const itemsRaw = await this.rows<ReportQueryRow>(
+      `SELECT r.id, r.target_type AS "targetType", r.reason, r.details, r.status,
+         r.disclosed_content_key AS "disclosedContentKey",
+         r.resolution_note AS "resolutionNote", r.resolved_at AS "resolvedAt",
+         r.created_at AS "createdAt",
+         r.reporter_id AS "reporterId", rep.display_name AS "reporterName",
+         r.target_user_id AS "targetUserId", tgt.display_name AS "targetUserName",
+         tgt.suspended_at AS "targetSuspendedAt",
+         r.flower_id AS "flowerId",
+         f.encryption_version AS "flowerEncryptionVersion",
+         f.species AS "flowerSpecies",
+         f.notes AS "flowerNotes",
+         f.encrypted_payload AS "flowerEncryptedPayload",
+         f.image_key AS "flowerImageKey",
+         r.comment_id AS "commentId",
+         c.encryption_version AS "commentEncryptionVersion",
+         c.body AS "commentBody",
+         c.encrypted_body AS "commentEncryptedBody"
+       FROM abuse_reports r
+       JOIN users rep ON rep.id = r.reporter_id
+       JOIN users tgt ON tgt.id = r.target_user_id
+       LEFT JOIN flowers f ON f.id = r.flower_id
+       LEFT JOIN flower_comments c ON c.id = r.comment_id
+       ${whereClause}
+       ORDER BY r.created_at DESC
+       ${limitOffset}`,
+      queryParams,
     );
-    const items = await Promise.all(
-      rows.map(async (row) => ({
-        ...row,
-        previewUrl: await this.safeUrl(row.thumbnailKey ?? row.imageKey),
-        originalUrl: await this.safeUrl(row.imageKey),
-      })),
-    );
+
+    const items = itemsRaw.map((row) => {
+      let cryptographicallyVerified: boolean | null = null;
+      let previewSpecies: string | null = row.flowerSpecies;
+      let previewNotes: string | null = row.flowerNotes;
+      let previewComment: string | null = row.commentBody;
+
+      if (row.flowerEncryptionVersion === 1 && row.flowerEncryptedPayload) {
+        previewSpecies = null;
+        previewNotes = null;
+        if (row.disclosedContentKey && isEncryptedText(row.flowerEncryptedPayload)) {
+          try {
+            const json = decryptText(
+              row.flowerEncryptedPayload,
+              row.disclosedContentKey,
+              'flower:meta:v1',
+            );
+            const parsed = JSON.parse(json) as {
+              notes?: string;
+              species?: string | null;
+            };
+            previewSpecies = parsed.species ?? null;
+            previewNotes = parsed.notes ?? '';
+            cryptographicallyVerified = true;
+          } catch {
+            cryptographicallyVerified = false;
+          }
+        }
+      }
+
+      if (row.commentEncryptionVersion === 1 && row.commentEncryptedBody) {
+        previewComment = null;
+        if (row.disclosedContentKey && isEncryptedText(row.commentEncryptedBody)) {
+          try {
+            const json = decryptText(
+              row.commentEncryptedBody,
+              row.disclosedContentKey,
+              'comment:v1',
+            );
+            const parsed = JSON.parse(json) as { body?: string };
+            previewComment = parsed.body ?? '';
+            cryptographicallyVerified = true;
+          } catch {
+            cryptographicallyVerified = false;
+          }
+        }
+      }
+
+      return {
+        id: row.id,
+        targetType: row.targetType,
+        reason: row.reason,
+        details: row.details,
+        status: row.status,
+        hasDisclosedKey: Boolean(row.disclosedContentKey),
+        hasMedia: Boolean(row.flowerId && row.flowerImageKey && row.status === 'open'),
+        cryptographicallyVerified,
+        reporterName: row.reporterName,
+        targetUserId: row.targetUserId,
+        targetUserName: row.targetUserName,
+        targetSuspended: Boolean(row.targetSuspendedAt),
+        flowerId: row.flowerId,
+        commentId: row.commentId,
+        previewSpecies,
+        previewNotes,
+        previewComment,
+        resolutionNote: row.resolutionNote,
+        resolvedAt: row.resolvedAt,
+        createdAt: row.createdAt,
+      };
+    });
+
     const total = Number(countRow.count);
     return {
       page,
@@ -205,6 +329,116 @@ export class AdminService {
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
       items,
     };
+  }
+
+  /**
+   * Déchiffre en mémoire la photo d'une fleur signalée à l'aide de la clé unique
+   * divulguée par le signaleur, uniquement tant que le signalement est ouvert.
+   */
+  async reportMedia(
+    reportId: string,
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const [row] = await this.rows<ReportMediaRow>(
+      `SELECT r.id, r.status, r.disclosed_content_key AS "disclosedContentKey",
+              r.flower_id AS "flowerId", f.image_key AS "imageKey",
+              f.encryption_version AS "encryptionVersion"
+       FROM abuse_reports r
+       LEFT JOIN flowers f ON f.id = r.flower_id
+       WHERE r.id = $1`,
+      [reportId],
+    );
+    if (!row || !row.flowerId || !row.imageKey) {
+      throw new NotFoundException('Média signalé introuvable.');
+    }
+    if (row.status !== 'open') {
+      throw new BadRequestException(
+        'Le média n’est plus accessible une fois le signalement clôturé.',
+      );
+    }
+
+    const raw = await this.storage.getObject(row.imageKey);
+    if (row.encryptionVersion === 1 || isEncryptedBlob(raw)) {
+      if (!row.disclosedContentKey) {
+        throw new BadRequestException(
+          'Aucune clé de divulgation fournie pour cette photo chiffrée.',
+        );
+      }
+      try {
+        const plain = decryptBlob(raw, row.disclosedContentKey, 'media:v1');
+        return { buffer: plain, contentType: 'image/webp' };
+      } catch {
+        throw new UnprocessableEntityException(
+          'Preuve cryptographique invalide : la clé divulguée ne déchiffre pas le média.',
+        );
+      }
+    }
+
+    return { buffer: raw, contentType: 'image/webp' };
+  }
+
+  async resolveReport(
+    reportId: string,
+    action: ResolveReportAction,
+    note?: string,
+  ) {
+    const [report] = await this.rows<ReportTargetRow>(
+      `SELECT r.id, r.target_type AS "targetType",
+              r.target_user_id AS "targetUserId",
+              r.flower_id AS "flowerId", r.comment_id AS "commentId",
+              f.image_key AS "imageKey", f.thumbnail_key AS "thumbnailKey"
+       FROM abuse_reports r
+       LEFT JOIN flowers f ON f.id = r.flower_id
+       WHERE r.id = $1`,
+      [reportId],
+    );
+    if (!report) {
+      throw new NotFoundException('Signalement introuvable.');
+    }
+
+    if (action === 'delete_content' || action === 'suspend_user') {
+      if (report.commentId) {
+        await this.dataSource.query(
+          'DELETE FROM flower_comments WHERE id = $1',
+          [report.commentId],
+        );
+      }
+      if (report.flowerId && (report.targetType === 'flower' || action === 'suspend_user')) {
+        await this.dataSource.query(
+          'UPDATE flowers SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1',
+          [report.flowerId],
+        );
+        if (report.imageKey) {
+          await this.storage.delete(report.imageKey).catch(() => undefined);
+        }
+        if (report.thumbnailKey) {
+          await this.storage.delete(report.thumbnailKey).catch(() => undefined);
+        }
+      }
+    }
+
+    if (action === 'suspend_user') {
+      await this.dataSource.query(
+        'UPDATE users SET suspended_at = COALESCE(suspended_at, now()) WHERE id = $1',
+        [report.targetUserId],
+      );
+      await this.dataSource.query(
+        'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+        [report.targetUserId],
+      );
+    }
+
+    const nextStatus = action === 'dismiss' ? 'dismissed' : 'resolved';
+    await this.dataSource.query(
+      `UPDATE abuse_reports
+       SET status = $2,
+           resolution_note = $3,
+           resolved_at = now(),
+           disclosed_content_key = NULL
+       WHERE id = $1`,
+      [reportId, nextStatus, note?.trim() || null],
+    );
+
+    return { id: reportId, status: nextStatus, action };
   }
 
   async clientLogs(requestedPage: number, requestedPageSize: number) {
@@ -235,13 +469,5 @@ export class AdminService {
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
       items,
     };
-  }
-
-  private async safeUrl(key: string): Promise<string | null> {
-    try {
-      return await this.storage.presignDownload(key);
-    } catch {
-      return null;
-    }
   }
 }

@@ -104,8 +104,7 @@ Index clés : GiST sur `flowers.location` (requêtes géo), GIN sur `flowers.tag
 6. **Carte** : MapLibre charge les tuiles MapTiler ; les fleurs géolocalisées
    forment une source GeoJSON clusterisée (tap cluster = zoom, tap marqueur =
    détail).
-7. **Identification** : `POST /flowers/:id/identify` (Pl@ntNet) ; ou un ami
-   propose une espèce (`proposals`) que le propriétaire confirme.
+7. **Identification** : identification collaborative entre amis (`identification-requests` + `proposals`) que le propriétaire confirme.
 
 ## 7. Sécurité
 

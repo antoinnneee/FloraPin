@@ -93,6 +93,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_15_16,
                 FloraDatabase.MIGRATION_16_17,
                 FloraDatabase.MIGRATION_17_18,
+                FloraDatabase.MIGRATION_18_19,
             )
             .build()
 
@@ -105,16 +106,17 @@ class MigrationTest {
             assertEquals(emptyList<String>(), flower.tags)
             assertEquals(null, flower.species)
             assertEquals(null, flower.ownerId)
-                assertEquals(null, flower.remoteImageUrl)
-                assertEquals(false, flower.imagePendingUpload)
-                assertEquals(false, flower.sharedAlbumCopy)
+            assertEquals(null, flower.remoteImageUrl)
+            assertEquals(false, flower.imagePendingUpload)
+            assertEquals(false, flower.sharedAlbumCopy)
+            assertEquals(0, flower.encryptionVersion)
         } finally {
             db.close()
         }
     }
 
     @Test
-    fun migratesFromV12ToV13_addsImagePendingUpload() {
+    fun migratesFromV12ToV19_preservesDataAndAddsEncryptionColumns() {
         // Base v12 brute : schéma tel que produit par la chaîne de migrations
         // jusqu'à la v12 (fleurs, albums, appartenances, photos).
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -219,6 +221,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_15_16,
                 FloraDatabase.MIGRATION_16_17,
                 FloraDatabase.MIGRATION_17_18,
+                FloraDatabase.MIGRATION_18_19,
             )
             .build()
 
@@ -230,6 +233,9 @@ class MigrationTest {
                 // Nouvelle colonne : aucune image en souffrance par défaut.
                 assertEquals(false, flower.imagePendingUpload)
                 assertEquals(false, flower.sharedAlbumCopy)
+                assertEquals(0, flower.encryptionVersion)
+                assertEquals(null, flower.contentKeyB64)
+                assertEquals(null, flower.gpsKeyB64)
                 assertEquals(0, db.flowerDao().pendingImageUploads().size)
 
                 val photo = db.photoDao().getById(1)

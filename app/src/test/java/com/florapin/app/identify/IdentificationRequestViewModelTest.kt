@@ -42,6 +42,7 @@ private class StubApi(
     override suspend fun acceptProposal(
         flowerId: String,
         proposalId: String,
+        body: com.florapin.app.network.dto.AcceptProposalRequest,
     ): SpeciesProposalDto = throw UnsupportedOperationException()
     override suspend fun thankProposal(
         flowerId: String,
@@ -112,6 +113,7 @@ class IdentificationRequestViewModelTest {
             override suspend fun acceptProposal(
                 flowerId: String,
                 proposalId: String,
+                body: com.florapin.app.network.dto.AcceptProposalRequest,
             ): SpeciesProposalDto = throw UnsupportedOperationException()
             override suspend fun thankProposal(
                 flowerId: String,

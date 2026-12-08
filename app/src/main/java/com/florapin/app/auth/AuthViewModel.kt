@@ -4,21 +4,31 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.crypto.MediaKeyRegistry
+import com.florapin.app.crypto.VaultOutcome
 import com.florapin.app.data.LocalSessionDataCleaner
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.network.dto.UserDto
+import com.florapin.app.network.dto.VaultDto
 import com.florapin.app.ui.components.networkErrorMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** État de l'UI d'authentification. */
+/** État de l'UI d'authentification et du déverrouillage E2EE. */
 sealed interface AuthUiState {
     data object Idle : AuthUiState
     data object Loading : AuthUiState
+    data class ShowRecoveryCode(val user: UserDto, val recoveryCode: String) : AuthUiState
+    data class NeedsRecoveryCode(
+        val user: UserDto,
+        val vault: VaultDto,
+        val isBusy: Boolean = false,
+        val error: String? = null,
+    ) : AuthUiState
     data class Success(val user: UserDto) : AuthUiState
     data class Error(val message: String) : AuthUiState
 }
@@ -29,56 +39,114 @@ class AuthViewModel(private val session: SessionManager) : ViewModel() {
     private val _state = MutableStateFlow<AuthUiState>(AuthUiState.Idle)
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
+    /** Conservé uniquement en RAM pendant le flux login/récupération pour re-chiffrer le coffre. */
+    private var pendingPassword: String? = null
+
     fun login(email: String, password: String) {
-        run { session.login(email, password) }
-    }
-
-    fun register(email: String, password: String, displayName: String) {
-        run { session.register(email, password, displayName) }
-    }
-
-    /**
-     * Déconnecte l'utilisateur : révoque le refresh côté serveur (best-effort) et
-     * purge les tokens locaux, puis invoque [onComplete] (sur le main dispatcher)
-     * pour laisser l'appelant naviguer vers Login. La purge locale est garantie
-     * même si l'appel réseau échoue.
-     */
-    fun logout(onComplete: () -> Unit) {
-        viewModelScope.launch {
-            session.logout()
-            _state.value = AuthUiState.Idle
-            onComplete()
-        }
-    }
-
-    /** Réinitialise un état d'erreur (ex. quand l'utilisateur modifie un champ). */
-    fun clearError() {
-        if (_state.value is AuthUiState.Error) _state.value = AuthUiState.Idle
-    }
-
-    private fun run(action: suspend () -> UserDto) {
+        pendingPassword = password
         _state.value = AuthUiState.Loading
         viewModelScope.launch {
             _state.value = try {
-                AuthUiState.Success(action())
+                val (user, outcome) = session.loginWithVault(email, password)
+                when (outcome) {
+                    is VaultOutcome.Created ->
+                        AuthUiState.ShowRecoveryCode(user, outcome.recoveryCode)
+                    is VaultOutcome.NeedsRecoveryCode ->
+                        AuthUiState.NeedsRecoveryCode(user, outcome.vault)
+                    is VaultOutcome.Unlocked, null -> {
+                        pendingPassword = null
+                        AuthUiState.Success(user)
+                    }
+                }
             } catch (e: Exception) {
+                pendingPassword = null
                 AuthUiState.Error(messageOf(e))
             }
         }
     }
 
-    // Mapping réseau commun (TÂCHE 6.16) : distingue hors-ligne / serveur
-    // injoignable, avec surcharge des 4xx spécifiques à l'auth.
+    fun register(email: String, password: String, displayName: String) {
+        pendingPassword = password
+        _state.value = AuthUiState.Loading
+        viewModelScope.launch {
+            _state.value = try {
+                val (user, outcome) = session.registerWithVault(email, password, displayName)
+                if (outcome != null) {
+                    AuthUiState.ShowRecoveryCode(user, outcome.recoveryCode)
+                } else {
+                    pendingPassword = null
+                    AuthUiState.Success(user)
+                }
+            } catch (e: Exception) {
+                pendingPassword = null
+                AuthUiState.Error(messageOf(e))
+            }
+        }
+    }
+
+    fun submitRecoveryCode(code: String) {
+        val current = _state.value as? AuthUiState.NeedsRecoveryCode ?: return
+        if (current.isBusy) return
+        _state.value = current.copy(isBusy = true, error = null)
+        viewModelScope.launch {
+            _state.value = try {
+                session.recoverVault(current.vault, code, pendingPassword)
+                pendingPassword = null
+                AuthUiState.Success(current.user)
+            } catch (_: Exception) {
+                current.copy(
+                    isBusy = false,
+                    error = "Clé de récupération invalide. Vérifiez les caractères saisis.",
+                )
+            }
+        }
+    }
+
+    fun resetVault() {
+        val current = _state.value as? AuthUiState.NeedsRecoveryCode ?: return
+        val password = pendingPassword ?: return
+        if (current.isBusy) return
+        _state.value = current.copy(isBusy = true, error = null)
+        viewModelScope.launch {
+            _state.value = try {
+                val created = session.resetVaultForced(password)
+                AuthUiState.ShowRecoveryCode(current.user, created.recoveryCode)
+            } catch (e: Exception) {
+                current.copy(isBusy = false, error = messageOf(e))
+            }
+        }
+    }
+
+    fun confirmRecoveryCodeShown() {
+        val current = _state.value as? AuthUiState.ShowRecoveryCode ?: return
+        pendingPassword = null
+        _state.value = AuthUiState.Success(current.user)
+    }
+
+    fun logout(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            pendingPassword = null
+            session.logout()
+            MediaKeyRegistry.clear()
+            _state.value = AuthUiState.Idle
+            onComplete()
+        }
+    }
+
+    fun clearError() {
+        if (_state.value is AuthUiState.Error) _state.value = AuthUiState.Idle
+    }
+
     private fun messageOf(error: Exception): String = networkErrorMessage(error) { code ->
         when (code) {
             401 -> "Identifiants invalides."
+            403 -> "Ce compte a été suspendu."
             409 -> "Un compte existe déjà avec cet email."
             else -> null
         }
     }
 
     companion object {
-        /** Factory câblant le stockage chiffré + les services authentifiés. */
         fun factory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

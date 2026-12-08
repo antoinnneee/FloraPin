@@ -7,9 +7,13 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import com.florapin.app.crypto.CryptoEngine
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.MainActivity
 import com.florapin.app.R
 import com.florapin.app.friends.FriendshipEvents
+import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.sync.ImageCacher
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -42,12 +46,23 @@ class FloraMessagingService : FirebaseMessagingService() {
         // longue durée (7 jours), donc utilisable telle quelle. Absente des anciens
         // payloads et des push sans fleur → notification sans photo.
         val imageUrl = data["thumbnailUrl"]?.takeIf { it.isNotBlank() }
+        val isEncrypted = data["encrypted"] == "1"
+        val wrappedKey = data["wrappedContentKey"]?.takeIf { it.isNotBlank() }
+        val unlockedKey = if (isEncrypted && wrappedKey != null) {
+            runCatching {
+                val kp = EncryptedTokenStore(applicationContext).identityKeyPair()
+                    ?: return@runCatching null
+                CryptoEngine.unwrapKey(wrappedKey, kp.privateKeyB64, kp.publicKeyB64)
+            }.getOrNull()
+        } else {
+            null
+        }
         val title = message.notification?.title ?: titleFor(type)
         val body = message.notification?.body ?: bodyFor(type, byUserName, species)
         if (type == "friend_request" || type == "friend_accepted") {
             FriendshipEvents.notifyChanged()
         }
-        showNotification(title, body, type, flowerId, groupId, imageUrl)
+        showNotification(title, body, type, flowerId, groupId, imageUrl, unlockedKey)
     }
 
     private fun showNotification(
@@ -57,6 +72,7 @@ class FloraMessagingService : FirebaseMessagingService() {
         flowerId: String?,
         groupId: String?,
         imageUrl: String?,
+        unlockedKey: ByteArray?,
     ) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -75,7 +91,7 @@ class FloraMessagingService : FirebaseMessagingService() {
         // court, best-effort. En cas d'échec / d'absence d'URL, on retombe sur une
         // notification classique sans image. onMessageReceived tourne hors du thread
         // principal → bloquer brièvement ici est acceptable.
-        val bigPicture = imageUrl?.let { ImageCacher.downloadBitmap(it) }
+        val bigPicture = imageUrl?.let { ImageCacher.downloadBitmap(it, contentKey = unlockedKey) }
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)

@@ -1,6 +1,8 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -42,6 +44,15 @@ export interface TokenPair {
   refreshToken: string;
 }
 
+export interface ManualPasswordResetResult {
+  userId: string;
+  email: string;
+  displayName: string;
+  token: string;
+  resetUrl: string;
+  expiresAt: Date;
+}
+
 interface RefreshPayload {
   sub: string;
   jti: string;
@@ -80,6 +91,9 @@ export class AuthService {
     const user = await this.users.findByEmail(email);
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException('Identifiants invalides.');
+    }
+    if (user.suspendedAt) {
+      throw new ForbiddenException('Ce compte a été suspendu.');
     }
     return this.buildAuthResult(user);
   }
@@ -137,6 +151,51 @@ export class AuthService {
     const baseUrl = this.config.get<string>('APP_BASE_URL', 'https://florapin.pattounecorp.ovh');
     const resetUrl = `${baseUrl}/reset?token=${rawToken}`;
     await this.mail.send(resetPasswordEmail(user.email, resetUrl, ttlMinutes));
+  }
+
+  /**
+   * Génère manuellement un code et un lien de réinitialisation de mot de passe
+   * (usage console admin tant que l'envoi SMTP automatique n'est pas actif).
+   * Invalide les tokens précédents non consommés de ce compte.
+   */
+  async createManualPasswordReset(
+    email: string,
+    ttlHours = 48,
+  ): Promise<ManualPasswordResetResult> {
+    const user = await this.users.findByEmail(email);
+    if (!user) {
+      throw new NotFoundException('Aucun compte trouvé pour cette adresse email.');
+    }
+
+    await this.resetTokens.update(
+      { userId: user.id, usedAt: IsNull() },
+      { usedAt: new Date() },
+    );
+
+    const rawToken = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + ttlHours * 3_600_000);
+    await this.resetTokens.save(
+      this.resetTokens.create({
+        userId: user.id,
+        tokenHash: hashToken(rawToken),
+        expiresAt,
+        usedAt: null,
+      }),
+    );
+
+    const baseUrl = this.config
+      .get<string>('APP_BASE_URL', 'https://florapin.pattounecorp.ovh')
+      .replace(/\/+$/, '');
+    const resetUrl = `${baseUrl}/reset?token=${rawToken}`;
+
+    return {
+      userId: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      token: rawToken,
+      resetUrl,
+      expiresAt,
+    };
   }
 
   /**

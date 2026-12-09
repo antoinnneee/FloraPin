@@ -34,6 +34,8 @@ abstract class FloraDatabase : RoomDatabase() {
 
     abstract fun photoDao(): PhotoDao
 
+    internal abstract fun photoFileReferencesDao(): PhotoFileReferencesDao
+
     abstract fun savedFlowerDao(): SavedFlowerDao
 
     abstract fun badgeDao(): BadgeDao

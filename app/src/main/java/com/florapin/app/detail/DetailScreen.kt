@@ -462,6 +462,7 @@ private fun DetailContent(
         listOf(flower.imageModel()) + photos.map { it.imageModel() }
     }
     var viewerStart by remember { mutableStateOf<Int?>(null) }
+    var enhancementTarget by remember(flower.id) { mutableStateOf<EditablePhoto?>(null) }
     var selectedSection by remember(flower.id) { mutableStateOf(DetailSection.OVERVIEW) }
     var showSpeciesEditor by remember(flower.id) { mutableStateOf(false) }
     var showPhotoManager by remember(flower.id) { mutableStateOf(false) }
@@ -561,11 +562,22 @@ private fun DetailContent(
         )
     }
 
-    viewerStart?.let { start ->
+    val editing = enhancementTarget
+    if (editing != null) {
+        PhotoEnhancementDialog(editing, onDismiss = { enhancementTarget = null })
+    } else viewerStart?.let { start ->
         FullscreenPhotoViewer(
             models = viewerModels,
             startIndex = start,
             onDismiss = { viewerStart = null },
+            onEnhancePhoto = if (flower.sharedAlbumCopy) null else { index ->
+                val target = if (index == 0) EditablePhoto(flower.id)
+                else photos.getOrNull(index - 1)?.let { EditablePhoto(flower.id, it.id) }
+                if (target != null) {
+                    viewerStart = index
+                    enhancementTarget = target
+                }
+            },
         )
     }
 }

@@ -7,7 +7,7 @@ import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.capture.ImageCompressionEngine
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
-import kotlinx.coroutines.sync.Mutex
+import com.florapin.app.network.auth.SessionManager
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -19,7 +19,7 @@ class SyncWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = SYNC_LOCK.withLock {
+    override suspend fun doWork(): Result = SessionManager.storageLock.withLock {
         // Aucun JPEG brut ne quitte l'app, quel que soit le déclencheur de sync.
         val compressed = ImageCompressionEngine(
             FlowerRepository.from(applicationContext),
@@ -51,16 +51,5 @@ class SyncWorker(
             status.markError(e.message)
             Result.retry()
         }
-    }
-
-    private companion object {
-        /**
-         * Verrou process-wide (I8) : le travail périodique
-         * (`florapin-sync-periodic`) et le one-shot (`florapin-sync-now`) sont
-         * deux unique works distincts que WorkManager peut exécuter en
-         * parallèle. Sérialiser doWork évite deux moteurs de sync concurrents
-         * (double push → doublons, courses sur le curseur de sync).
-         */
-        val SYNC_LOCK = Mutex()
     }
 }

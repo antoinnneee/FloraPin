@@ -18,6 +18,8 @@ import com.florapin.app.network.dto.VaultDto
 import com.florapin.app.network.dto.VerifyEmailRequest
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -32,18 +34,19 @@ class SessionManager(
 ) {
     fun isLoggedIn(): Boolean = tokenStore.refreshToken() != null
 
-    suspend fun login(email: String, password: String): UserDto =
+    suspend fun login(email: String, password: String): UserDto = storageLock.withLock {
         loginInternal(email, password).first
+    }
 
-    suspend fun loginWithVault(email: String, password: String): Pair<UserDto, VaultOutcome?> {
+    suspend fun loginWithVault(email: String, password: String): Pair<UserDto, VaultOutcome?> = storageLock.withLock {
         val (user, isOnline) = loginInternal(email, password)
         if (!isOnline) {
             val kp = tokenStore.identityKeyPair()
-            return user to kp?.let { VaultOutcome.Unlocked(it) }
+            return@withLock user to kp?.let { VaultOutcome.Unlocked(it) }
         }
-        val api = cryptoApi ?: return user to null
+        val api = cryptoApi ?: return@withLock user to null
         val outcome = VaultSessionHelper.ensureVaultOnLogin(api, tokenStore, password)
-        return user to outcome
+        user to outcome
     }
 
     private suspend fun loginInternal(email: String, password: String): Pair<UserDto, Boolean> {
@@ -69,7 +72,9 @@ class SessionManager(
         email: String,
         password: String,
         displayName: String,
-    ): UserDto {
+    ): UserDto = storageLock.withLock { registerInternal(email, password, displayName) }
+
+    private suspend fun registerInternal(email: String, password: String, displayName: String): UserDto {
         val res = authApi.register(RegisterRequest(email, password, displayName))
         tokenStore.save(res.accessToken, res.refreshToken)
         tokenStore.saveUserId(res.user.id)
@@ -82,11 +87,11 @@ class SessionManager(
         email: String,
         password: String,
         displayName: String,
-    ): Pair<UserDto, VaultOutcome.Created?> {
-        val user = register(email, password, displayName)
-        val api = cryptoApi ?: return user to null
+    ): Pair<UserDto, VaultOutcome.Created?> = storageLock.withLock {
+        val user = registerInternal(email, password, displayName)
+        val api = cryptoApi ?: return@withLock user to null
         val outcome = VaultSessionHelper.setupVaultOnRegister(api, tokenStore, password)
-        return user to outcome
+        user to outcome
     }
 
     suspend fun recoverVault(
@@ -103,14 +108,14 @@ class SessionManager(
         return VaultSessionHelper.resetVaultForced(api, tokenStore, password)
     }
 
-    suspend fun fetchCurrentUser(): UserDto {
+    suspend fun fetchCurrentUser(): UserDto = storageLock.withLock {
         val user = authApi.me()
         tokenStore.saveUserId(user.id)
         tokenStore.saveDisplayName(user.displayName)
-        return user
+        user
     }
 
-    suspend fun logout() {
+    suspend fun logout() = storageLock.withLock {
         val refresh = tokenStore.refreshToken()
         try {
             if (refresh != null) authApi.logout(RefreshRequest(refresh))
@@ -120,7 +125,7 @@ class SessionManager(
         }
     }
 
-    suspend fun deleteAccount(password: String) {
+    suspend fun deleteAccount(password: String): Unit = storageLock.withLock {
         val response = authApi.deleteAccount(DeleteAccountRequest(password))
         if (!response.isSuccessful) {
             throw HttpException(response)
@@ -141,7 +146,7 @@ class SessionManager(
         if (!response.isSuccessful) throw HttpException(response)
     }
 
-    suspend fun changePassword(oldPassword: String, newPassword: String) {
+    suspend fun changePassword(oldPassword: String, newPassword: String): Unit = storageLock.withLock {
         val pair = authApi.changePassword(
             ChangePasswordRequest(oldPassword, newPassword),
         )
@@ -206,4 +211,7 @@ class SessionManager(
         emailVerified = emailVerified,
         avatarUrl = avatarUrl,
     )
+    companion object {
+        internal val storageLock = Mutex()
+    }
 }

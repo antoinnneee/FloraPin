@@ -18,6 +18,7 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 ## [Non publié]
 
 ### Ajouté
+- **Comparaison avant/après dans la galerie.** QuickSRNet ×4 traite une copie de la photo principale ou additionnelle. Le curseur permet de comparer les images. La validation remplace la photo et prépare son envoi si elle était synchronisée.
 - **Chiffrement de bout en bout (`encryptionVersion = 1`) et coffre de clés.**
   - Backend : tables `user_keys`, `flower_keys`, colonnes chiffrées sur
     `flowers`, `flower_comments` et `species_proposals` (`backend/db/schema.sql`),

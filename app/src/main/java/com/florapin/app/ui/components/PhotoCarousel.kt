@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -17,6 +18,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,11 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.florapin.app.R
 
 /**
  * Carrousel d'images horizontal (un « page » par photo). Tape pour ouvrir la
@@ -114,6 +118,7 @@ fun FullscreenPhotoViewer(
     startIndex: Int,
     onDismiss: () -> Unit,
     detailsContent: (@Composable () -> Unit)? = null,
+    onEnhancePhoto: ((Int) -> Unit)? = null,
 ) {
     if (models.isEmpty()) return
     Dialog(
@@ -195,6 +200,15 @@ fun FullscreenPhotoViewer(
                             style = TextStyle(color = Color.White),
                         )
                     }
+                }
+            }
+
+            if (!showDetails && onEnhancePhoto != null && models.getOrNull(pagerState.currentPage) != null) {
+                FilledTonalButton(
+                    onClick = { onEnhancePhoto(pagerState.currentPage) },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+                ) {
+                    Text(stringResource(R.string.photo_enhance))
                 }
             }
         }

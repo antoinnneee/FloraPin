@@ -20,6 +20,7 @@ navigationCompose = "2.8.5"
 
 # Caméra & images
 camerax = "1.4.1"
+litert = "1.4.2"
 coil = "2.7.0"
 # QR codes (génération + décodage, pur Java, hors-ligne)
 zxing = "3.5.3"
@@ -80,6 +81,7 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 
 # Coil — chargement d'images dans Compose
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }

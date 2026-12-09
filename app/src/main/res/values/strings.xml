@@ -2,6 +2,16 @@
 <resources>
     <string name="app_name">FloraPin</string>
 
+    <string name="photo_enhance">Améliorer la photo</string>
+    <string name="photo_enhance_processing">Préparation de la comparaison…</string>
+    <string name="photo_enhance_original">Originale</string>
+    <string name="photo_enhance_improved">Améliorée</string>
+    <string name="photo_enhance_divider">Curseur de comparaison</string>
+    <string name="photo_enhance_discard">Garder l’originale</string>
+    <string name="photo_enhance_apply">Appliquer</string>
+    <string name="photo_enhance_saving">Enregistrement…</string>
+    <string name="photo_enhance_failed">Cette photo n’a pas pu être améliorée.</string>
+
     <!-- Confirmation de suppression d'une fleur (détail). -->
     <string name="delete_flower_title">Supprimer cette fleur ?</string>
     <string name="delete_flower_message">La fleur et ses photos seront définitivement supprimées. Cette action est irréversible.</string>

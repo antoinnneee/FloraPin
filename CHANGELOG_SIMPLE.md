@@ -19,6 +19,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 ## En préparation
 
 ### Nouveau
+- **Améliorez une photo depuis la galerie.** Ouvrez la photo, faites glisser le curseur pour comparer l’avant et l’après, puis choisissez la version à garder.
 - **Vos photos, notes, localisations et échanges entre amis sont désormais chiffrés de bout en bout.** Seuls vous et les amis avec qui vous partagez une fleur pouvez la voir et la lire — même le serveur ne peut plus y accéder.
 - **Une clé de récupération personnelle protège votre accès.** À l'ouverture du coffre chiffré, un code unique vous permet de retrouver toutes vos fleurs sur un nouveau téléphone, sur votre ordinateur ou après un changement de mot de passe.
 - **Vous pouvez désormais signaler un contenu ou bloquer un utilisateur.** Depuis les publications partagées, les commentaires ou le profil d'un ami, un menu permet de bloquer quelqu'un en un geste (et de gérer vos comptes bloqués) ou d'envoyer un signalement vérifiable par la modération.

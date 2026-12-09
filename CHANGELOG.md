@@ -17,6 +17,8 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.26.0] — 2026-12-10
+
 ### Ajouté
 - **Mentions légales LCEN et conformité RGPD complète sur la vitrine (`landing/`).**
   - Nouvelle page `/mentions-legales` (`landing/src/pages/mentions-legales.astro`,
@@ -89,6 +91,7 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   et sombre du Harness (`tools/dsh-florapin-android-emulator/`).
 
 ### Modifié
+- **Vitrine de lancement public.** Les boutons d’installation pointent vers la fiche Google Play publique.
 - **Finalisation du Lot 2 stabilité, sécurité et ergonomie Android (E7, E13–E18).**
   - Sécurité réseau (E7) : `app/src/main/res/xml/network_security_config.xml` interdisant
     le trafic HTTP en clair dès Android 8 (`cleartextTrafficPermitted="false"`), surchargé
@@ -183,6 +186,8 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   et `POST /auth/email/verify`.
 
 ### Corrigé
+- **Compilation Android release.** R8 tolère les quatre annotations d’analyse statique référencées par Tink et absentes à l’exécution.
+- **App Links à chaud.** Les liens de réinitialisation et de confirmation d’adresse e-mail sont routés lorsque l’activité Android est déjà ouverte. La vitrine propose des pages de repli pour afficher le code de réinitialisation ou confirmer son adresse depuis le navigateur.
 - **App Links Android pour la réinitialisation du mot de passe et la confirmation de l’adresse e-mail.** La vitrine sert `/.well-known/assetlinks.json` avec l’empreinte du certificat Google Play et le manifeste Android active la vérification du domaine pour `/reset` et `/verify`.
 - **Quotas HTTP par adresse client en production.** Le routeur SNI transmet l’adresse au vhost FloraPin via PROXY protocol, Nginx remplace l’en-tête `X-Forwarded-For`, puis Caddy et Express ne font confiance qu’à leur proxy immédiat. Le port Caddy est limité à la boucle locale et les compteurs d’authentification et de l’API utilisent l’adresse client réelle.
 - **Expiration de session Android et accès hors ligne.** Un refus de renouvellement renvoie à la connexion avec un message, en conservant la bibliothèque locale. Une panne réseau ou une erreur serveur permet de se reconnecter au dernier compte mémorisé avec son mot de passe local.
@@ -238,6 +243,8 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   `PLANTNET_*` (`deploy/docker-compose.yml`, `.env.example`) et des mentions
   dans la documentation ; l'identification reste exclusivement collaborative
   entre amis.
+
+_versionName 1.26.0, versionCode 44._
 
 ## [1.25.3] — 2026-12-09
 

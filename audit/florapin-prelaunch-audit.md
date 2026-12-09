@@ -1,6 +1,6 @@
 # Audit Pré-Lancement Public — FloraPin (`v1.25.0`)
 
-> **Dernière mise à jour** — 9 décembre 2026, après la validation en production des quotas par adresse IP (C4), la clôture de la recette UGC (C1) et la validation locale du retour à la connexion et de l’accès hors ligne (C11).
+> **Dernière mise à jour** — 10 décembre 2026, contrôle du lot 3 et des prérequis du premier lancement public de la version 1.26.0 (code 44).
 > **Références** — Audit initial sur `d053da0`. Suivi sur `main` à `a15e8dc` (`versionCode = 40`, `versionName = "1.25.0"`) et contrôles sur le serveur en service.
 > **Périmètre** : Application Android (`app/`), Backend NestJS (`backend/`), Infrastructure VPS (`deploy/`), Vitrine & pages légales (`landing/`), CI/CD & Play Store (`.github/`, `distribution/`).
 
@@ -9,7 +9,7 @@
 ## 1. Verdict Global : **NO-GO (en cours) pour la piste Production**
 
 > [!CAUTION]
-> **Le verdict Production reste NO-GO.** Le rétablissement du HTTPS clôt E10, la recette de signalement, blocage et inscription clôt C1 et la vérification des quotas par IP clôt C4. La conformité RGPD, la vitrine publique, le traitement des métadonnées photo, les sauvegardes DB/MinIO et les risques Android restent à traiter ou à valider.
+> **L’accès à la piste Production reste à obtenir.** Play Console confirme la publication d’un test fermé, le seuil de 12 inscrits et les 14 jours de test. Le bouton « Demander à publier en production » ouvre un questionnaire que Google doit examiner. Restent aussi la mise à jour de la déclaration Sécurité des données, la déclaration de localisation et les validations du lot 3 ci-dessous. Les sauvegardes DB/MinIO sont reportées au lot 4, en attendant le nouveau disque.
 
 ### Décisions produit actées
 
@@ -71,15 +71,27 @@ Le commit `a15e8dc` introduit le signalement, le blocage bilatéral, le traiteme
 - **✅ Politique de confidentialité refondue, déployée et vérifiée (HTTP 200)** ([politique-de-confidentialite.astro](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/pages/politique-de-confidentialite.astro)) : responsable de traitement, mode hors ligne vs compte E2EE, diagnostic opt-in, bases légales RGPD exactes (contrat / consentement / intérêt légitime / obligation légale), auto-hébergement en France + seul prestataire externe **MapTiler AG** (Suisse, adéquation UE art. 45), durées de conservation détaillées, majorité numérique (15 ans), tous les droits RGPD + réclamation **CNIL**, zéro cookie/traceur, zéro Google Fonts, et variables CSS alignées sur [Layout.astro](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/layouts/Layout.astro).
 - **✅ Page `/suppression-compte` et API `/api/v1/app-version/android` déployées et vérifiées (HTTP 200)** : parcours exact (**Profil → Configuration → « Supprimer mon compte »**) en ligne et endpoint de version automatiquement initialisé sur `1.25.3` (`versionCode 43`).
 
-**Action restante** : Aligner la fiche *Sécurité des données* dans Google Play Console au moment de la publication.
+**Play Console** — Brouillon *Sécurité des données* enregistré avec correction des diagnostics et rapports de plantage, précédemment déclarés éphémères. La 1.25.0 du test fermé collecte automatiquement les rapports Crashlytics. Conserver cette déclaration tant qu’elle reste distribuée, puis refléter le diagnostic volontaire en 1.26.0. L’exception applicable au chiffrement de bout en bout doit être évaluée avec les anciennes versions disponibles et les cas de modération. La déclaration justifiant le GPS précis au premier plan est enregistrée, en attente d’envoi à Google pour examen. L’échéance affichée est le 28 janvier 2027. [Aide Sécurité des données](https://support.google.com/googleplay/android-developer/answer/10787469?hl=fr) · [Aide localisation au premier plan](https://support.google.com/googleplay/android-developer/answer/17033915)
+
+**Éléments vérifiés pour les déclarations Play**
+
+| Parcours | Traitement à décrire |
+|---|---|
+| Compte facultatif | Adresse e-mail, nom affiché, identifiant de compte, avatar éventuel et interactions sociales pour fournir le service et assurer la modération. La suppression est disponible dans l’application et via la [page d’aide](https://florapin.pattounecorp.ovh/suppression-compte). |
+| Carnet synchronisé et signalements | Les observations synchronisées sont chiffrées de bout en bout. Examiner séparément les avatars, les observations en clair d’anciennes versions encore distribuées et les contenus dont la clé est volontairement transmise lors d’un signalement. |
+| Carte et position | Localisation au premier plan pour épingler une fleur à son emplacement et centrer la carte. La position approximative peut suffire à situer une zone, mais déplace potentiellement une observation à plusieurs rues ou sur un autre sentier. Les requêtes MapTiler transmettent l’adresse IP et la zone cartographique affichée ou téléchargée. [Fournisseur de localisation](../app/src/main/java/com/florapin/app/location/LocationProvider.kt) · [Politique de confidentialité](https://florapin.pattounecorp.ovh/politique-de-confidentialite) |
+| Diagnostic | Envoi volontaire des erreurs et des informations sur l’appareil dans la version 1.26.0. Vérifier les pratiques Firebase du test fermé lorsqu’une ancienne version reste distribuée. |
+
+**Questionnaire d’accès Production** — La fiche d’audit documente les corrections et recettes du lot 3. Le formulaire demande en plus comment les testeurs ont été recrutés, à quel point ce recrutement a été difficile, quels parcours ils ont réellement utilisés et comment leurs retours ont été recueillis. Ces éléments doivent venir des personnes qui ont organisé le test. [Tableau de bord Play Console](https://play.google.com/console/u/1/developers/7089481223548795139/app/4973554869425244179/app-dashboard)
 
 ---
 
-#### C3. Vitrine publique encore en « bêta fermée » — labo photo retiré du VPS
-- [config.ts](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/config.ts#L17-L30), [Hero.astro](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/components/Hero.astro#L76-L79), [BetaCTA.astro](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/components/BetaCTA.astro#L19-L38) et [Screenshots.astro](file:///c:/Users/Antoine/Documents/FloraPin/landing/src/components/Screenshots.astro#L20) renvoient toujours vers le Google Group `florapin-testeurs` et `/apps/testing/com.florapin.app`.
+#### C3. Vitrine de lancement public prête à être mise en ligne
+- Les boutons du [bandeau principal](../landing/src/components/Hero.astro) et de la [section d’installation](../landing/src/components/InstallCTA.astro) pointent vers la fiche Google Play publique. Le build local valide les liens. Le 10 décembre, la fiche publique renvoie encore HTTP 404. La vitrine en service conserve le parcours de test fermé jusqu’à l’ouverture Play.
+- La description française de la fiche Play a été actualisée et enregistrée comme brouillon. La fiche comporte deux captures pour téléphone, galerie et carte. [Fiche Play Console](https://play.google.com/console/u/1/developers/7089481223548795139/app/4973554869425244179/store-listings/default/edit)
 - La page `flux-photo.astro` et ses **84 images** ont été retirées des sources et du site servi sur le VPS. Le contrôle HTTPS du 8 décembre a comparé le contenu des 84 anciennes URL d'images et de quatre variantes de l'URL de la page. Les 88 URL renvoient le HTML de l'accueil avec un statut `200`, conformément au repli configuré dans Caddy. L'accueil et les CGU répondent `200`. L'API répond `401` sur `/api/v1/users/me` sans jeton.
 
-**Action restante** — Basculer les liens d'installation vers la fiche Play Store publique.
+**Action restante** — Mettre en ligne la vitrine de lancement une fois la fiche Google Play accessible publiquement.
 
 ---
 
@@ -93,12 +105,14 @@ Le 9 décembre 2026, deux sources distinctes ont consommé des compteurs API sé
 
 ---
 
-#### C5. 🟡 Reset mot de passe & App Links — **Partiellement résolu** (mode manuel déployé côté serveur)
+#### C5. Réinitialisation manuelle validée et App Links prêts pour la release
 - ✅ **Résolu — Flux manuel complet** : [ForgotPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ForgotPasswordScreen.kt) ouvre un email prérempli vers `contact@florapin.pattounecorp.ovh` (+ copie de l'adresse) et donne un accès direct à [ResetPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ResetPasswordScreen.kt) pour coller le code reçu.
 - ✅ **Résolu — Génération admin** : `POST /api/v1/admin/password-resets` ([admin.controller.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/admin/admin.controller.ts#L42-L48), [auth.service.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/auth/auth.service.ts#L150-L185)) + panneau dédié dans [dashboard.html.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/admin/dashboard.html.ts) (code 48 h, révocation des anciens jetons, copie du code / lien / réponse email).
+- ✅ **Recette de l’API déployée le 10 décembre.** Création d’un compte éphémère, génération d’un code administrateur valable 48 h, réinitialisation, connexion avec le nouveau mot de passe, refus de l’ancien mot de passe et du code déjà utilisé, puis suppression du compte de recette.
 - ✅ **Résolu — Sécurité logs & port SMTP** : [stub-mail.sender.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/mail/stub-mail.sender.ts) ne loggue plus les corps/jetons en production ; `SMTP_PORT` converti avec `Number(...)` dans [mail.module.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/mail/mail.module.ts#L32) ; `@Throttle` (10 req/min) ajouté sur `reset-password` et `email/verify`.
 - **Mode opératoire** — Ouvrir la console avec le jeton d'administration configuré sur le serveur. Dans « Réinitialisation manuelle de mot de passe », saisir l'adresse du compte et générer un code valable 48 h. Dans l'application, ouvrir « Mot de passe oublié ? » puis « J'ai reçu un code de réinitialisation », coller le code et définir le nouveau mot de passe. Si l'application demande de déverrouiller un coffre chiffré existant, utiliser sa clé de récupération `FP-…`. [Console FloraPin](https://florapin.pattounecorp.ovh/api/v1/admin/dashboard)
-- ⏳ **Restant (non bloquant en mode saisie de code, recommandé avant ou lors du passage SMTP auto)** : ajouter `android:autoVerify="true"` ([AndroidManifest.xml](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/AndroidManifest.xml#L67-L87)), publier `/.well-known/assetlinks.json` (SHA-256 Play App Signing), relayer `onNewIntent` vers `navController.handleDeepLink(intent)` dans [MainActivity.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/MainActivity.kt#L124-L130), et prévoir les pages web de repli `/reset` et `/verify` (ainsi que le passage des variables `MAIL_*`/`SMTP_*`/`APP_BASE_URL` dans `docker-compose.yml` lors de l'activation SMTP).
+- ✅ **Domaine validé dans Play Console** avec le [fichier Digital Asset Links en ligne](https://florapin.pattounecorp.ovh/.well-known/assetlinks.json) et le certificat Google Play. Le [manifeste](../app/src/main/AndroidManifest.xml) active la vérification pour les deux chemins. La 1.26.0 relaie aussi les nouveaux liens vers le [graphe de navigation](../app/src/main/java/com/florapin/app/navigation/FloraNavHost.kt) lorsque l’activité est ouverte.
+- ✅ **Replis web ajoutés** pour retrouver le code dans [`/reset`](../landing/src/pages/reset.astro) et confirmer son adresse depuis [`/verify`](../landing/src/pages/verify.astro). Ils feront partie du prochain déploiement de la vitrine. L’envoi par SMTP reste une évolution distincte.
 
 ---
 
@@ -262,16 +276,21 @@ Aucune tâche de backup hors-site n'existe encore pour les volumes `db-data` et 
 - [x] Retirer Firebase Crashlytics et le plugin Google Services du projet Android et des workflows CI/Play Store (remontée de crashs assurée par le diagnostic opt-in custom) (C2).
 - [x] Rédiger `/mentions-legales` (éditeur Antoine Bureau — PattouneCorp, auto-hébergement en France, crédits GeoNames CC BY 4.0 / MapTiler / OSM), refondre `/politique-de-confidentialite` (RGPD complet + CSS corrigé) et corriger `/suppression-compte` (C2).
 - [x] Déployer la vitrine et le backend (pages `/mentions-legales`, `/politique-de-confidentialite`, `/suppression-compte` et `/api/v1/app-version/android` vérifiées en HTTPS 200, zéro Google Fonts) (C2).
-- [ ] Aligner la fiche *Sécurité des données* Play Console (C2).
+- [x] Corriger la conservation des diagnostics et des rapports de plantage dans le brouillon *Sécurité des données* (C2).
+- [ ] Aligner la déclaration *Sécurité des données* sur l’ensemble des versions effectivement distribuées et soumettre la mise à jour (C2).
+- [x] Renseigner et enregistrer la déclaration Play Console sur la localisation précise au premier plan (C2).
+- [ ] Envoyer les modifications Play Console à Google pour examen et vérifier leur statut.
+- [ ] Soumettre la demande d’accès Production avec les réponses factuelles sur le test fermé, puis obtenir la validation de Google.
 - [x] Retirer `flux-photo.astro`, `photo-lab/` et `photo-demo-*` et vérifier leur absence du build local de la vitrine (C3).
 - [x] Vérifier sur le VPS que les anciennes URL du labo ne servent plus la page ni les images (C3).
-- [ ] Basculer la vitrine de bêta fermée vers Google Play public (C3).
+- [x] Préparer et compiler les boutons d’installation vers Google Play public (C3).
+- [ ] Publier la vitrine de lancement après ouverture de la fiche Play publique (C3).
 - [x] Retirer Google Fonts (polices `Lora`/`Inter` embarquées localement dans l'app Android et `Lora`/`Karla`/`IBM Plex Mono` auto-hébergées via `@fontsource` sur la vitrine) (C2).
 - [x] Remplacer `android.location.Geocoder` par un géocodeur 100 % hors ligne embarqué (GeoNames CC BY 4.0 : communes, lieux-dits/hameaux et repères naturels + repli `RegionResolver`) (C2).
 - [x] Remplacer Google Play Services Location (`FusedLocationProviderClient`) par `LocationManager.GPS_PROVIDER` natif avec timeout 8 s et gestion `COARSE` (C2, E16).
 - [x] Remplacer Google Play In-App Updates (`play-app-update`) par une vérification de version auto-hébergée (`GET /api/v1/app-version/android`, synchronisée automatiquement au déploiement/démarrage depuis `app/build.gradle.kts` et surchargeable dans la console admin) (C2).
-- [ ] Tester sur un compte de test le reset manuel de bout en bout, de la génération du code à la reconnexion.
-- [ ] *(Optionnel / avant SMTP auto)* App Links (`autoVerify="true"` + `/.well-known/assetlinks.json` + `handleDeepLink` dans `MainActivity`) + pages fallback `/reset` et `/verify`.
+- [x] Tester sur un compte éphémère la génération du code, son utilisation et la reconnexion via l’API déployée.
+- [x] Valider le domaine, déclarer les App Links, prendre en charge les liens avec l’activité ouverte et ajouter les pages `/reset` et `/verify` (C5).
 - [ ] Restreindre les quotas MapTiler (plafond gratuit sans dépassement payant + alertes email), puis valider le build **release signé** sur appareil physique.
 
 ### Lot 4 — Post-disque serveur *(à lancer après ajout du nouveau disque)*

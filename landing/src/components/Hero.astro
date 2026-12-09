@@ -1,5 +1,5 @@
 ---
-import { BETA_NOTE } from '../config';
+import { ANDROID_REQUIREMENT, PLAY_STORE_URL } from '../config';
 
 // Épingles-fleurs de la scène : position (en % du panneau), teinte des pétales,
 // délai d'éclosion (la séquence suit le tracé du sentier).
@@ -69,14 +69,14 @@ const pins = [
         et gardées pour toujours.
       </h1>
       <p class="subtitle">
-        Photographiez chaque fleur que vous croisez, retrouvez-la sur une carte,
-        et partagez-la avec une communauté d'amis passionnés — même sans réseau.
+        Photographiez vos découvertes même hors connexion. Retrouvez vos fleurs
+        sur une carte et partagez-les avec vos amis quand vous êtes en ligne.
       </p>
       <div class="cta-group">
-        <a href="#beta" class="btn-primary">Rejoindre la bêta (Google Play)</a>
+        <a href={PLAY_STORE_URL} class="btn-primary">Installer sur Google Play</a>
         <a href="#fonctionnalites" class="btn-ghost">Découvrir l'app ↓</a>
       </div>
-      <p class="cta-note">{BETA_NOTE}</p>
+      <p class="cta-note">{ANDROID_REQUIREMENT}</p>
     </div>
   </div>
 </section>

@@ -1,5 +1,7 @@
 package com.florapin.app.navigation
 
+import android.content.Intent
+
 import android.net.Uri
 
 import androidx.activity.compose.BackHandler
@@ -136,6 +138,8 @@ fun FloraNavHost(
     modifier: Modifier = Modifier,
     notificationTarget: NotificationTarget? = null,
     onNotificationTargetHandled: () -> Unit = {},
+    pendingAppLink: Uri? = null,
+    onAppLinkHandled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -155,6 +159,13 @@ fun FloraNavHost(
     val currentRoute by navController.currentBackStackEntryAsState()
     val currentRouteStr = currentRoute?.destination?.route
     val showBottomBar = sessionState.hasLocalAccess && currentRouteStr in topLevelRoutes
+
+    LaunchedEffect(pendingAppLink) {
+        val uri = pendingAppLink ?: return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        navController.handleDeepLink(Intent(Intent.ACTION_VIEW, uri))
+        onAppLinkHandled()
+    }
 
     LaunchedEffect(navController) {
         val restoredRoute = navController.currentBackStackEntryFlow.first().destination.route

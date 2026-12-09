@@ -1,0 +1,45 @@
+---
+import AccountLinkLayout from '../layouts/AccountLinkLayout.astro';
+---
+
+<AccountLinkLayout title="Confirmer votre adresse e-mail">
+  <p id="verify-instructions">Ouvrez le lien complet reçu par e-mail. Si le lien a expiré, demandez-en un nouveau depuis FloraPin.</p>
+  <button id="confirm-email" type="button" hidden>Confirmer mon adresse</button>
+  <p id="verify-status" role="status"></p>
+</AccountLinkLayout>
+
+<script>
+  const token = new URLSearchParams(location.search).get('token');
+  const confirm = document.querySelector<HTMLButtonElement>('#confirm-email')!;
+  const instructions = document.querySelector<HTMLElement>('#verify-instructions')!;
+  const status = document.querySelector<HTMLElement>('#verify-status')!;
+
+  if (token) {
+    history.replaceState(null, '', location.pathname);
+    instructions.hidden = true;
+    confirm.hidden = false;
+    confirm.addEventListener('click', async () => {
+      confirm.disabled = true;
+      status.textContent = 'Vérification en cours…';
+      try {
+        const response = await fetch('/api/v1/auth/email/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        });
+        if (response.ok) {
+          status.textContent = 'Votre adresse e-mail est confirmée. Vous pouvez retourner dans FloraPin.';
+          confirm.hidden = true;
+        } else if (response.status === 400 || response.status === 401) {
+          status.textContent = 'Ce lien est invalide ou a expiré. Demandez un nouveau lien dans FloraPin.';
+          confirm.hidden = true;
+        } else {
+          throw new Error('Vérification indisponible');
+        }
+      } catch {
+        status.textContent = 'La vérification est momentanément indisponible. Réessayez dans quelques instants.';
+        confirm.disabled = false;
+      }
+    });
+  }
+</script>

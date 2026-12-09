@@ -1,0 +1,22 @@
+---
+import { PLAY_STORE_URL } from '../config';
+import AccountLinkLayout from '../layouts/AccountLinkLayout.astro';
+---
+
+<AccountLinkLayout title="Réinitialiser votre mot de passe">
+  <p>Dans FloraPin, ouvrez « Mot de passe oublié ? », puis « J’ai reçu un code de réinitialisation ». Collez le code reçu par e-mail pour choisir votre nouveau mot de passe.</p>
+  <div id="reset-code" hidden>
+    <label for="code">Code de réinitialisation</label>
+    <input id="code" type="text" readonly autocomplete="off" spellcheck="false" />
+  </div>
+  <p><a href={PLAY_STORE_URL}>Voir FloraPin sur Google Play</a></p>
+</AccountLinkLayout>
+
+<script>
+  const code = new URLSearchParams(location.search).get('token');
+  if (code) {
+    document.querySelector<HTMLInputElement>('#code')!.value = code;
+    document.querySelector<HTMLElement>('#reset-code')!.hidden = false;
+    history.replaceState(null, '', location.pathname);
+  }
+</script>

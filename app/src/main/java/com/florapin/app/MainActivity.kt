@@ -1,6 +1,7 @@
 package com.florapin.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
     // que le NavHost la consomme aussi bien au démarrage à froid (onCreate) que
     // lorsque l'app est déjà ouverte (onNewIntent, activité en singleTop).
     private val notificationTarget = mutableStateOf<NotificationTarget?>(null)
+    private val pendingAppLink = mutableStateOf<Uri?>(null)
     private val availableUpdate = mutableStateOf<AvailableUpdate?>(null)
 
     // Déclencheur de capture au volume : non nul uniquement quand l'écran de
@@ -84,6 +86,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetHandled = { notificationTarget.value = null },
+                    pendingAppLink = pendingAppLink.value,
+                    onAppLinkHandled = { pendingAppLink.value = null },
                 )
                 availableUpdate.value?.let { update ->
                     UpdatePrompt(
@@ -137,6 +141,9 @@ class MainActivity : ComponentActivity() {
         // on relit ses extras pour router vers le contenu tapé.
         setIntent(intent)
         notificationTarget.value = consumeNotificationTarget()
+        if (intent.action == Intent.ACTION_VIEW) {
+            pendingAppLink.value = intent.data
+        }
     }
 
     /**

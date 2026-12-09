@@ -15,7 +15,7 @@ interface Props {
 
 const {
   title = 'FloraPin — Géolocalisez et partagez vos fleurs',
-  description = 'Photographiez chaque fleur que vous croisez, retrouvez-la sur une carte, et partagez vos plus belles trouvailles avec vos amis — même sans réseau.',
+  description = 'Photographiez vos fleurs hors connexion, retrouvez-les sur une carte et partagez vos découvertes avec vos amis.',
   image = '/img/og-image.png',
 } = Astro.props;
 
@@ -36,6 +36,7 @@ const ogImage = new URL(image, siteUrl);
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="theme-color" content="#132a1d" />
+    <slot name="head" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />

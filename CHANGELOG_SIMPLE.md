@@ -18,6 +18,8 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 
 ## En préparation
 
+## Version 1.26.0 — 10 décembre 2026
+
 ### Nouveau
 - **Les mentions légales et la politique de confidentialité détaillée sont en ligne sur le site**, précisant l'auto-hébergement en France, le chiffrement de bout en bout, l'absence de traceurs et vos droits.
 - **Améliorez une photo depuis la galerie.** Ouvrez la photo, faites glisser le curseur pour comparer l’avant et l’après, puis choisissez la version à garder.
@@ -27,6 +29,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - **Les conditions générales d'utilisation sont disponibles** sur le site et à accepter lors de la création d'un compte.
 
 ### Amélioré
+- **La vitrine donne accès à FloraPin sur Google Play.**
 - **L'application Android est encore plus fluide et fiable** : connexion plus réactive, scan de QR code plus fluide, sauvegardes ZIP incluant les miniatures et messages d'erreur toujours en français clair.
 - **La synchronisation est plus robuste** : une photo manquante ou endommagée ne bloque plus l'envoi de vos autres fleurs et l'application évite les tentatives répétées en arrière-plan pour préserver votre batterie.
 - **La notification de nouvelle version passe désormais directement par le serveur FloraPin** (avec le numéro de version et un résumé des nouveautés), sans faire appel aux services Google Play.
@@ -50,7 +53,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - **La page de test de compression des photos a été retirée du site.**
 
 ### Réparé
-- **Les liens de confirmation d’adresse e-mail et de réinitialisation du mot de passe ouvrent directement FloraPin sur Android.**
+- **Les liens reçus par e-mail ouvrent FloraPin même si l’application est déjà ouverte.** Depuis le navigateur, vous pouvez aussi retrouver votre code de réinitialisation ou confirmer votre adresse.
 - **Une forte activité d’autres utilisateurs ne bloque plus vos connexions ni vos inscriptions.**
 - **Votre galerie reste accessible hors ligne.** En cas de panne du serveur, reconnectez-vous au dernier compte ouvert sur cet appareil avec son dernier mot de passe validé.
 - **FloraPin vous prévient quand votre session expire.** L'application ouvre l'écran de connexion et conserve vos photos locales.

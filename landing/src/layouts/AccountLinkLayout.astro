@@ -1,0 +1,61 @@
+---
+import Footer from '../components/Footer.astro';
+import Layout from './Layout.astro';
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<Layout title={`${title} — FloraPin`} description={title}>
+  <Fragment slot="head">
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+  </Fragment>
+  <main>
+    <a href="/">FloraPin</a>
+    <h1>{title}</h1>
+    <slot />
+  </main>
+  <Footer />
+</Layout>
+
+<style>
+  main {
+    width: min(100% - 2rem, 36rem);
+    min-height: 60vh;
+    margin-inline: auto;
+    padding-block: 4rem;
+  }
+
+  h1 {
+    margin-block: 1.25rem;
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 6vw, 3rem);
+    line-height: 1.15;
+  }
+
+  main :global(p) {
+    margin-bottom: 1rem;
+  }
+
+  main :global(input) {
+    width: 100%;
+    padding: 0.6rem;
+    margin-block: 0.4rem 0.8rem;
+    font: inherit;
+  }
+
+  main :global(button) {
+    padding: 0.65rem 1rem;
+    margin-bottom: 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--feuille);
+    color: white;
+    font: inherit;
+    cursor: pointer;
+  }
+</style>

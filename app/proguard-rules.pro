@@ -25,6 +25,12 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
+# Annotations d'analyse statique référencées par Tink, sans usage à l'exécution.
+-dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
+-dontwarn com.google.errorprone.annotations.CheckReturnValue
+-dontwarn com.google.errorprone.annotations.Immutable
+-dontwarn com.google.errorprone.annotations.RestrictedApi
+
 # --- Moshi (codegen) ---
 # Les adaptateurs générés (<Dto>JsonAdapter) sont résolus par nom ; on garde
 # donc les classes annotées @JsonClass et leurs adaptateurs (package dto).

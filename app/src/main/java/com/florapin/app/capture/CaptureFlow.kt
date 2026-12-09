@@ -1,6 +1,7 @@
 package com.florapin.app.capture
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +51,7 @@ import java.io.File
 /**
  * Intervalle de sondage de la position pendant la visée (indicateur de fix GPS).
  * Assez court pour refléter rapidement l'obtention d'un fix, sans marteler le
- * FusedLocationProvider.
+ * Localisation GNSS native via LocationManager.
  */
 private const val GPS_PROBE_INTERVAL_MS = 3_000L
 
@@ -117,8 +119,8 @@ fun CaptureFlow(
     }
 
     // Identifiant de la fleur du groupe en cours (null tant qu'aucune photo prise).
-    var flowerId: Long? by remember { mutableStateOf(null) }
-    var photoCount by remember { mutableIntStateOf(0) }
+    var flowerId: Long? by rememberSaveable { mutableStateOf(null) }
+    var photoCount by rememberSaveable { mutableIntStateOf(0) }
     // URI brut renvoyé par la caméra, en attente de persistance.
     var pendingUri: Uri? by remember { mutableStateOf(null) }
     // Photo actuellement en revue (null => on affiche la caméra).
@@ -184,6 +186,35 @@ fun CaptureFlow(
         pendingUri = null
     }
 
+    val cancelCapturedPhoto: () -> Unit = {
+        val c = captured
+        if (c != null) scope.launch {
+            when (c) {
+                is Captured.Cover -> {
+                    // Annule entièrement la capture (fleur mono-photo).
+                    flowerId?.let { id ->
+                        albumId?.let { albumRepo.removeFlower(it, id) }
+                        flowerRepo.getById(id)?.let { flowerRepo.delete(it) }
+                    }
+                    flowerId = null
+                    photoCount = 0
+                }
+
+                is Captured.Added -> {
+                    // Retire seulement cette photo additionnelle.
+                    photoRepo.hardDelete(c.photoId)
+                    photoCount = (photoCount - 1).coerceAtLeast(1)
+                }
+            }
+            c.uri.path?.let { runCatching { File(it).delete() } }
+            captured = null
+        }
+    }
+
+    BackHandler(enabled = captured != null) {
+        cancelCapturedPhoto()
+    }
+
     when {
         !cameraGranted -> {
             PermissionsScreen(
@@ -195,9 +226,10 @@ fun CaptureFlow(
 
         captured == null -> {
             CameraScreen(
-                onPhotoSaved = { uri -> pendingUri = uri },
+                onPhotoSaved = { uri -> if (pendingUri == null) pendingUri = uri },
                 gpsFix = gpsFix,
                 modifier = modifier,
+                isSavingPhoto = pendingUri != null,
             )
         }
 
@@ -207,30 +239,7 @@ fun CaptureFlow(
                 photoCount = photoCount,
                 locationState = locationState,
                 albumName = albumName,
-                onCancelPhoto = {
-                    val c = captured
-                    if (c != null) scope.launch {
-                        when (c) {
-                            is Captured.Cover -> {
-                                // Annule entièrement la capture (fleur mono-photo).
-                                flowerId?.let { id ->
-                                    albumId?.let { albumRepo.removeFlower(it, id) }
-                                    flowerRepo.getById(id)?.let { flowerRepo.delete(it) }
-                                }
-                                flowerId = null
-                                photoCount = 0
-                            }
-
-                            is Captured.Added -> {
-                                // Retire seulement cette photo additionnelle.
-                                photoRepo.hardDelete(c.photoId)
-                                photoCount = (photoCount - 1).coerceAtLeast(1)
-                            }
-                        }
-                        c.uri.path?.let { runCatching { File(it).delete() } }
-                        captured = null
-                    }
-                },
+                onCancelPhoto = cancelCapturedPhoto,
                 onAddAnother = { captured = null },
                 onFinish = {
                     scope.launch {

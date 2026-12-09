@@ -3,16 +3,19 @@ package com.florapin.app.sync
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.capture.ImageCompressionEngine
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
+import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
+import com.florapin.app.ui.components.networkErrorMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Worker de synchronisation : assemble les dépendances et lance [SyncEngine].
- * Ne fait rien si l'utilisateur n'est pas connecté.
+ * Worker de synchronisation : compresse en best-effort les captures locales
+ * restantes puis lance [SyncEngine]. Ne fait rien si l'utilisateur n'est pas
+ * connecté.
  */
 class SyncWorker(
     context: Context,
@@ -20,12 +23,25 @@ class SyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = SessionManager.storageLock.withLock {
-        // Aucun JPEG brut ne quitte l'app, quel que soit le déclencheur de sync.
-        val compressed = ImageCompressionEngine(
-            FlowerRepository.from(applicationContext),
-            PhotoRepository.from(applicationContext),
-        ).compressPending()
-        if (!compressed) return@withLock Result.retry()
+        val tokenStore = EncryptedTokenStore(applicationContext)
+        val scheduledAccount = inputData.getString(SyncScheduler.KEY_ACCOUNT)
+        if (scheduledAccount == null || tokenStore.userId() != scheduledAccount) {
+            return@withLock Result.success()
+        }
+
+        // Compression locale en best-effort : un seul JPEG corrompu ne bloque
+        // plus la synchronisation des autres fleurs/notes/albums. L'upload
+        // refuse séparément d'envoyer un JPEG non encore converti en WebP.
+        try {
+            ImageCompressionEngine(
+                FlowerRepository.from(applicationContext),
+                PhotoRepository.from(applicationContext),
+            ).compressPending()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Best-effort : on poursuit avec la synchronisation des autres données.
+        }
 
         // Une passe forcée (bouton « Tout synchroniser ») s'exécute même quand la
         // sync automatique est désactivée ; sinon on respecte le réglage.
@@ -33,7 +49,6 @@ class SyncWorker(
         if (!forced && !SyncPreferences(applicationContext).isEnabled()) {
             return@withLock Result.success() // sync auto désactivée : app 100% locale
         }
-        val tokenStore = EncryptedTokenStore(applicationContext)
         if (tokenStore.refreshToken() == null) {
             return@withLock Result.success() // non connecté : rien à synchroniser
         }
@@ -47,9 +62,11 @@ class SyncWorker(
             SyncEngineFactory.create(applicationContext, tokenStore).sync()
             status.markSuccess()
             Result.success()
+        } catch (error: CancellationException) {
+            throw error
         } catch (e: Exception) {
-            status.markError(e.message)
-            Result.retry()
+            status.markError(networkErrorMessage(e))
+            SyncRetryPolicy.resultFor(e, runAttemptCount)
         }
     }
 }

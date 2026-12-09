@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Chemins exposés par le FileProvider (TÂCHE 6.12) pour le partage externe des
-     photos. Les photos vivent dans le stockage privé (filesDir/photos, voir
-     PhotoStorage) : on n'expose que ce sous-répertoire, et rien d'autre. -->
+<!-- Répertoires photo historiques et par compte, accessibles uniquement par
+     les autorisations temporaires accordées lors d'un partage externe. -->
 <paths>
     <files-path
         name="photos"
         path="photos/" />
+    <files-path
+        name="account_photos"
+        path="account_photos/" />
 </paths>

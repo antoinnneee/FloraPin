@@ -240,4 +240,30 @@ class PhotoSyncEngineTest {
         assertEquals(0, dao.allForFlower(7L).size)
         assertEquals(1, dao.allForFlower(8L).size)
     }
+
+    @Test
+    fun retryPendingImageUploads_clearsFlagWhenLocalPhotoFileIsMissing() = runBlocking {
+        val dao = MemPhotoDao()
+        val repo = PhotoRepository(dao) { 100L }
+        val id = dao.insert(
+            PhotoEntity(
+                flowerLocalId = 1L,
+                serverId = "srv-photo-missing",
+                imagePath = "/disparu/photo.webp",
+                syncState = SyncState.SYNCED.name,
+                imagePendingUpload = true,
+            ),
+        )
+        val engine = PhotoSyncEngine(
+            photos = repo,
+            photosApi = FakePhotosApi(),
+            uploadPhotoImage = { _, _, _ ->
+                throw MissingLocalImageException("absent")
+            },
+        )
+
+        engine.push { "srv-flower" }
+
+        assertEquals(false, dao.store[id]!!.imagePendingUpload)
+    }
 }

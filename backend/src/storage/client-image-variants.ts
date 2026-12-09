@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import sharp from 'sharp';
-import { isEncryptedBlob } from '../crypto/e2ee.util';
+import { BLOB_MAGIC, isEncryptedBlob } from '../crypto/e2ee.util';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../flowers/image-upload.options';
 
 export interface ValidatedImageVariants {
@@ -10,14 +10,19 @@ export interface ValidatedImageVariants {
   encrypted: boolean;
 }
 
-const FULL_MAX_EDGE = 4096;
-const THUMBNAIL_MAX_EDGE = 400;
-const ENCRYPTED_THUMB_MAX_BYTES = 1024 * 1024;
+export const FULL_MAX_EDGE = 4096;
+export const THUMBNAIL_MAX_EDGE = 400;
+export const MAX_THUMBNAIL_BYTES = 1024 * 1024;
+// En-tête FPE1 (4) + IV (12) + tag GCM (16) + au moins 1 octet chiffré.
+const MIN_ENCRYPTED_PAYLOAD_BYTES = BLOB_MAGIC.length + 12 + 16 + 1;
+
+const FORBIDDEN_RIFF_METADATA_CHUNKS = new Set(['EXIF', 'XMP ']);
+const FORBIDDEN_RIFF_ANIMATION_CHUNKS = new Set(['ANIM', 'ANMF']);
 
 /**
  * Valide les deux variantes produites par l'app :
  * - si elles portent l'en-tête E2EE `FPE1`, contrôle structure/bornes sans décoder les pixels ;
- * - sinon (v0 historique), valide les deux WebP sans EXIF/XMP et dans les bornes de dimensions.
+ * - sinon (v0 historique), valide les deux WebP sans EXIF/XMP/IPTC, non animés et dans les bornes de dimensions.
  */
 export async function validateClientImageVariants(
   full: Buffer,
@@ -31,10 +36,16 @@ export async function validateClientImageVariants(
     );
   }
   if (fullEnc) {
+    if (
+      full.length < MIN_ENCRYPTED_PAYLOAD_BYTES ||
+      thumbnail.length < MIN_ENCRYPTED_PAYLOAD_BYTES
+    ) {
+      throw new BadRequestException('Variante chiffrée FPE1 incomplète.');
+    }
     if (full.length > MAX_IMAGE_UPLOAD_BYTES) {
       throw new BadRequestException('Image principale chiffrée trop volumineuse.');
     }
-    if (thumbnail.length > ENCRYPTED_THUMB_MAX_BYTES) {
+    if (thumbnail.length > MAX_THUMBNAIL_BYTES) {
       throw new BadRequestException('Miniature chiffrée trop volumineuse.');
     }
     return {
@@ -42,6 +53,13 @@ export async function validateClientImageVariants(
       thumbnailSha256: sha256(thumbnail),
       encrypted: true,
     };
+  }
+
+  if (full.length > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new BadRequestException('Image principale trop volumineuse.');
+  }
+  if (thumbnail.length > MAX_THUMBNAIL_BYTES) {
+    throw new BadRequestException('Miniature trop volumineuse.');
   }
 
   await validateWebp(full, FULL_MAX_EDGE, 'image principale');
@@ -53,22 +71,62 @@ export async function validateClientImageVariants(
   };
 }
 
+/**
+ * Inspecte directement les chunks RIFF/WEBP avant même le décodage libvips :
+ * empêche le passage de chunks EXIF/XMP malformés ou de frames animées.
+ */
+function inspectWebpRiffChunks(input: Buffer, label: string): void {
+  if (
+    input.length < 12 ||
+    input.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+    input.subarray(8, 12).toString('ascii') !== 'WEBP'
+  ) {
+    throw new BadRequestException(`${label} WebP invalide.`);
+  }
+
+  let offset = 12;
+  while (offset + 8 <= input.length) {
+    const fourCc = input.subarray(offset, offset + 4).toString('ascii');
+    const chunkSize = input.readUInt32LE(offset + 4);
+    const dataStart = offset + 8;
+    const paddedSize = chunkSize + (chunkSize % 2);
+    if (dataStart + chunkSize > input.length) {
+      throw new BadRequestException(`${label} WebP tronqué.`);
+    }
+    if (FORBIDDEN_RIFF_METADATA_CHUNKS.has(fourCc)) {
+      throw new BadRequestException(
+        `${label} contient des métadonnées EXIF/XMP interdites.`,
+      );
+    }
+    if (FORBIDDEN_RIFF_ANIMATION_CHUNKS.has(fourCc)) {
+      throw new BadRequestException(`${label} WebP animé interdit.`);
+    }
+    offset = dataStart + paddedSize;
+  }
+}
+
 async function validateWebp(
   input: Buffer,
   maxEdge: number,
   label: string,
 ): Promise<void> {
+  inspectWebpRiffChunks(input, label);
   try {
-    const metadata = await sharp(input, { failOn: 'error' }).metadata();
+    const metadata = await sharp(input, {
+      failOn: 'error',
+      limitInputPixels: maxEdge * maxEdge,
+    }).metadata();
     if (
       metadata.format !== 'webp' ||
       !metadata.width ||
-      !metadata.height ||
-      (metadata.pages && metadata.pages > 1)
+      !metadata.height
     ) {
       throw new Error('format');
     }
-    if (metadata.exif || metadata.xmp) {
+    if (metadata.pages && metadata.pages > 1) {
+      throw new BadRequestException(`${label} WebP animé interdit.`);
+    }
+    if (metadata.exif || metadata.xmp || metadata.iptc) {
       throw new BadRequestException(
         `${label} contient des métadonnées EXIF/XMP interdites.`,
       );

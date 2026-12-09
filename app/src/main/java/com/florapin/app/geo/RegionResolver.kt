@@ -3,6 +3,11 @@ package com.florapin.app.geo
 import android.content.Context
 import com.florapin.app.location.GeoPoint
 import com.squareup.moshi.JsonReader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.source
 import java.io.InputStream
@@ -147,11 +152,36 @@ class RegionResolver private constructor(
         const val ITALY_COUNTRY_CODE = "IT"
         const val JAPAN_COUNTRY_CODE = "JP"
 
-        /** Charge le résolveur depuis tous les assets géographiques de l'application. */
-        fun fromAssets(
+        private val assetsLock = Mutex()
+
+        @Volatile
+        private var cachedAssets: RegionResolver? = null
+
+        /** Charge et partage les régions embarquées à la première demande. */
+        suspend fun fromAssets(
             context: Context,
             assetNames: List<String> = ASSET_NAMES,
         ): RegionResolver {
+            if (assetNames != ASSET_NAMES) {
+                return withContext(Dispatchers.IO) { loadAssets(context, assetNames) }
+            }
+            cachedAssets?.let { return it }
+            return assetsLock.withLock {
+                cachedAssets ?: withContext(Dispatchers.IO) {
+                    loadAssets(context.applicationContext, ASSET_NAMES).also { cachedAssets = it }
+                }
+            }
+        }
+
+        internal suspend fun fromAssetsOrNull(context: Context): RegionResolver? = try {
+            fromAssets(context)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+
+        private fun loadAssets(context: Context, assetNames: List<String>): RegionResolver {
             val compiled = assetNames.flatMap { assetName ->
                 context.assets.open(assetName).use { input ->
                     parse(JsonReader.of(input.source().buffer()))

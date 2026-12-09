@@ -2,6 +2,7 @@ package com.florapin.app.sync
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.florapin.app.data.AccountStorage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -40,7 +41,7 @@ data class SyncStatus(
  */
 class SyncStatusStore(context: Context) {
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getSharedPreferences(AccountStorage.current(context).name(PREFS), Context.MODE_PRIVATE)
 
     /** Marque le début d'une passe. */
     fun markRunning() = write(SyncOutcome.RUNNING, null)

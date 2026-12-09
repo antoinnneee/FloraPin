@@ -1,6 +1,7 @@
 package com.florapin.app.util
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 
 /**
  * Suivi local (par appareil) d'un ensemble d'identifiants déjà « vus », pour
@@ -17,7 +18,7 @@ open class SeenIdsStore(
     private val key: String,
 ) {
     private val prefs = context.applicationContext
-        .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        .getSharedPreferences(AccountStorage.current(context).name(prefsName), Context.MODE_PRIVATE)
 
     /** Ids déjà vus. */
     fun seenIds(): Set<String> = prefs.getStringSet(key, emptySet()) ?: emptySet()

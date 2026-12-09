@@ -5,8 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.google.services)
-    alias(libs.plugins.firebase.crashlytics)
 }
 
 // Clé MapTiler lue depuis local.properties (non commité) ou une variable
@@ -79,8 +77,8 @@ android {
         // service au premier plan : aucun des changements de comportement
         // majeurs du palier ne s'applique.
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.25.0"
+        versionCode = 43
+        versionName = "1.25.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -125,18 +123,9 @@ android {
                 "API_BASE_URL",
                 "\"${apiBaseUrlOverride ?: "http://10.0.2.2:3000/api/v1/"}\"",
             )
-            // Un APK sideloadé depuis Android Studio n'est pas possédé par le
-            // compte Play Store. Interroger Play Core au démarrage est donc
-            // inutile et réveille Finsky, qui pollue Logcat avec des erreurs
-            // provenant de ses APK split (notamment « classes.dex » absent).
-            buildConfigField("boolean", "CHECK_FOR_PLAY_UPDATES", "false")
-            // Crashlytics désactivé en debug : pas de collecte runtime, et on
-            // n'upload pas le mapping (build plus rapide). Voir la meta-data
-            // `firebase_crashlytics_collection_enabled` du manifeste.
-            resValue("bool", "crashlytics_collection_enabled", "false")
-            configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension> {
-                mappingFileUploadEnabled = false
-            }
+            // Désactivé par défaut en debug (évite un appel réseau au démarrage
+            // pendant les tests locaux/captures). Activé en release.
+            buildConfigField("boolean", "CHECK_FOR_APP_UPDATES", "false")
         }
         release {
             isMinifyEnabled = true
@@ -151,9 +140,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Crashlytics actif en release : collecte runtime + upload du mapping
-            // R8 pour désobfusquer les stacktraces.
-            resValue("bool", "crashlytics_collection_enabled", "true")
             // Signé seulement si un keystore est fourni (sinon build non signé).
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
@@ -163,7 +149,7 @@ android {
                 "API_BASE_URL",
                 "\"${apiBaseUrlOverride ?: "https://florapin.pattounecorp.ovh/api/v1/"}\"",
             )
-            buildConfigField("boolean", "CHECK_FOR_PLAY_UPDATES", "true")
+            buildConfigField("boolean", "CHECK_FOR_APP_UPDATES", "true")
         }
     }
 
@@ -196,7 +182,6 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
-    implementation(libs.androidx.ui.text.google.fonts)
 
     // CameraX
     implementation(libs.androidx.camera.core)
@@ -211,12 +196,6 @@ dependencies {
     // ZXing (QR codes : génération + décodage, ajout d'ami par QR — TÂCHE 4.5)
     implementation(libs.zxing.core)
 
-    // Localisation (FusedLocationProvider)
-    implementation(libs.play.services.location)
-
-    // Detection des nouvelles versions publiees sur le Play Store.
-    implementation(libs.play.app.update)
-    implementation(libs.play.app.update.ktx)
 
     // Carte (MapLibre GL)
     implementation(libs.maplibre.android)
@@ -231,16 +210,8 @@ dependencies {
     // Stockage sécurisé des tokens
     implementation(libs.androidx.security.crypto)
 
-    // Synchronisation en arrière-plan
+    // Synchronisation et notifications en arrière-plan.
     implementation(libs.androidx.work.runtime.ktx)
-
-    // Push (Firebase Cloud Messaging) — versions alignées par le BOM.
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.messaging)
-    // Crashlytics est réservé à la release. L'embarquer en debug initialise
-    // quand même le SDK et Firebase Sessions malgré la collecte désactivée,
-    // ce qui ralentit le démarrage et produit du bruit natif dans Logcat.
-    releaseImplementation(libs.firebase.crashlytics)
 
     // Room (persistance locale)
     implementation(libs.androidx.room.runtime)
@@ -258,6 +229,7 @@ dependencies {
     androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)

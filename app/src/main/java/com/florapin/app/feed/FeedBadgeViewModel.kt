@@ -24,11 +24,15 @@ class FeedBadgeViewModel(application: Application) : AndroidViewModel(applicatio
     private val apis by lazy {
         NetworkModule.createAuthenticated(EncryptedTokenStore(application))
     }
-    private val badgeStore = FeedBadgeStore(application)
+    private val tokenStore = EncryptedTokenStore(application)
 
     private val _badge = MutableStateFlow(0)
     /** Nombre de fleurs du feed non encore vues (0 = pas de badge). */
     val badge: StateFlow<Int> = _badge.asStateFlow()
+
+    fun reset() {
+        _badge.value = 0
+    }
 
     /**
      * Recalcule le badge : récupère la première page du feed et compte les fleurs
@@ -37,10 +41,16 @@ class FeedBadgeViewModel(application: Application) : AndroidViewModel(applicatio
      * connecté (on conserve la dernière valeur connue).
      */
     fun refresh() {
+        val owner = tokenStore.userId()
+        if (owner == null) {
+            reset()
+            return
+        }
+        val store = FeedBadgeStore(getApplication())
         viewModelScope.launch {
             try {
                 val ids = apis.feed.getFeed(sort = "date", limit = PAGE_SIZE).map { it.id }
-                _badge.value = badgeStore.unseenCount(ids)
+                if (tokenStore.userId() == owner) _badge.value = store.unseenCount(ids)
             } catch (_: Exception) {
                 // hors-ligne / non connecté : on garde la valeur actuelle
             }

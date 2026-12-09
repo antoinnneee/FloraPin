@@ -19,6 +19,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 ## En préparation
 
 ### Nouveau
+- **Les mentions légales et la politique de confidentialité détaillée sont en ligne sur le site**, précisant l'auto-hébergement en France, le chiffrement de bout en bout, l'absence de traceurs et vos droits.
 - **Améliorez une photo depuis la galerie.** Ouvrez la photo, faites glisser le curseur pour comparer l’avant et l’après, puis choisissez la version à garder.
 - **Vos photos, notes, localisations et échanges entre amis sont désormais chiffrés de bout en bout.** Seuls vous et les amis avec qui vous partagez une fleur pouvez la voir et la lire — même le serveur ne peut plus y accéder.
 - **Une clé de récupération personnelle protège votre accès.** À l'ouverture du coffre chiffré, un code unique vous permet de retrouver toutes vos fleurs sur un nouveau téléphone, sur votre ordinateur ou après un changement de mot de passe.
@@ -26,6 +27,18 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - **Les conditions générales d'utilisation sont disponibles** sur le site et à accepter lors de la création d'un compte.
 
 ### Amélioré
+- **L'application Android est encore plus fluide et fiable** : connexion plus réactive, scan de QR code plus fluide, sauvegardes ZIP incluant les miniatures et messages d'erreur toujours en français clair.
+- **La synchronisation est plus robuste** : une photo manquante ou endommagée ne bloque plus l'envoi de vos autres fleurs et l'application évite les tentatives répétées en arrière-plan pour préserver votre batterie.
+- **La notification de nouvelle version passe désormais directement par le serveur FloraPin** (avec le numéro de version et un résumé des nouveautés), sans faire appel aux services Google Play.
+- **La géolocalisation utilise directement le GPS de votre téléphone**, sans
+  passer par les services de localisation Google.
+- **Les noms de lieux fonctionnent maintenant entièrement hors connexion**, avec
+  la prise en charge des petits villages, lieux-dits, forêts, cols et sommets,
+  sans envoyer vos coordonnées GPS à un service externe.
+- **Les polices de l'application et du site sont désormais intégrées localement.**
+  L'affichage fonctionne immédiatement sans connexion et ne fait plus appel aux
+  serveurs de polices Google.
+- **FloraPin vérifie automatiquement les nouvelles notifications** à l'ouverture et en arrière-plan. Android peut différer leur affichage pour économiser la batterie.
 - **Le compagnon Windows passe en version 1.1.0** pour prendre en charge le chiffrement de bout en bout des photos, notes et commentaires.
 - **La réinitialisation de mot de passe se fait maintenant par demande email.**
   Depuis « Mot de passe oublié », vous pouvez envoyer directement un email
@@ -34,6 +47,32 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - **L'écran de profil est plus clair.** La mention temporaire de vérification
   d'email indisponible a été retirée tant que les emails automatiques ne sont
   pas activés.
+- **La page de test de compression des photos a été retirée du site.**
+
+### Réparé
+- **Les liens de confirmation d’adresse e-mail et de réinitialisation du mot de passe ouvrent directement FloraPin sur Android.**
+- **Une forte activité d’autres utilisateurs ne bloque plus vos connexions ni vos inscriptions.**
+- **Votre galerie reste accessible hors ligne.** En cas de panne du serveur, reconnectez-vous au dernier compte ouvert sur cet appareil avec son dernier mot de passe validé.
+- **FloraPin vous prévient quand votre session expire.** L'application ouvre l'écran de connexion et conserve vos photos locales.
+- **La suppression d'un compte efface ses photos et ses données sur l'appareil.** FloraPin cible le compte que vous avez choisi de supprimer.
+- **Le profil reste réactif pendant une sauvegarde ou une restauration.** Les régions utilisées pour les badges sont chargées une seule fois.
+- **La compression des grandes photos utilise moins de mémoire.** FloraPin peut traiter vos prises de vue haute définition et poursuivre avec les autres photos si une image pose problème.
+- **La connexion sécurisée à FloraPin fonctionne de nouveau.** Le certificat du site et de l'application se renouvelle maintenant automatiquement.
+
+## Version 1.25.3 — 9 décembre 2026
+
+### Amélioré
+- **Le viseur peut améliorer l’image avant la prise de vue.** Activez QuickSRNet pour voir le résultat en direct lorsque votre téléphone le permet.
+
+## Version 1.25.2 — 9 décembre 2026
+
+### Nouveau
+- **Deux nouveaux boutons dans le viseur.** Vous pouvez agrandir vos photos directement sur le téléphone ou prendre une photo avec l’application photo du fabricant et la retrouver dans FloraPin.
+
+## Version 1.25.1 — 9 décembre 2026
+
+### Réparé
+- **Chaque compte retrouve sa propre galerie sur Android.** Quand vous changez de compte, les photos locales du compte précédent restent sur l'appareil, dans sa propre galerie.
 
 ## Version 1.25.0 — 28 juillet 2026
 

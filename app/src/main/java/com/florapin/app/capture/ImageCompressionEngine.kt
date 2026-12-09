@@ -5,10 +5,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.os.Build
+import android.system.Os
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,8 +23,7 @@ data class CompressedImageVariants(val full: File, val thumbnail: File)
  * Compression locale des captures, hors du thread UI.
  *
  * Le profil standard produit un WebP 3 200 px/Q70 et le premium 4 000 px/Q90.
- * Lanczos3 et l'encodage restent hors du thread UI. Pendant la bêta, la politique
- * de qualité accorde le profil premium à tous les comptes.
+ * La V1 accorde le profil premium à tous les comptes.
  */
 class ImageCompressionEngine(
     private val flowers: FlowerRepository,
@@ -34,26 +36,39 @@ class ImageCompressionEngine(
         withContext(Dispatchers.IO) {
             var allSucceeded = true
             flowers.imagesForCompression().forEach { flower ->
-                val source = File(flower.imagePath)
-                try {
-                    val variants = compressImageVariants(source, profileProvider())
-                    flowers.replaceImagePath(flower.id, flower.imagePath, variants.full.absolutePath)
-                    source.delete()
-                } catch (_: Exception) {
-                    allSucceeded = false
+                ensureActive()
+                val succeeded = compressAndReplace(File(flower.imagePath)) { target ->
+                    flowers.replaceImagePath(flower.id, flower.imagePath, target.absolutePath)
                 }
+                if (!succeeded) allSucceeded = false
             }
             photos.imagesForCompression().forEach { photo ->
-                val source = File(photo.imagePath)
-                try {
-                    val variants = compressImageVariants(source, profileProvider())
-                    photos.replaceImagePath(photo.id, photo.imagePath, variants.full.absolutePath)
-                    source.delete()
-                } catch (_: Exception) {
-                    allSucceeded = false
+                ensureActive()
+                val succeeded = compressAndReplace(File(photo.imagePath)) { target ->
+                    photos.replaceImagePath(photo.id, photo.imagePath, target.absolutePath)
                 }
+                if (!succeeded) allSucceeded = false
             }
             allSucceeded
+        }
+    }
+
+    private suspend fun compressAndReplace(source: File, replace: suspend (File) -> Unit): Boolean {
+        // Fichier supprimé/absent sur disque : irrécupérable, inutile de faire
+        // échouer la passe ni de relancer le worker en boucle.
+        if (!source.isFile || source.length() == 0L) return true
+        return try {
+            val variants = compressImageVariants(source, profileProvider())
+            replace(variants.full)
+            source.delete()
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: OutOfMemoryError) {
+            // La source reste disponible. La passe continue avec la capture suivante.
+            false
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -64,57 +79,119 @@ class ImageCompressionEngine(
     }
 }
 
-internal fun compressImageVariants(source: File, profile: ImageEncodingProfile): CompressedImageVariants {
+private const val MAX_BITMAP_BYTES = 128L * 1024 * 1024
+private const val ARGB_BYTES_PER_PIXEL = 4L
+
+internal fun compressImageVariants(
+    source: File,
+    profile: ImageEncodingProfile,
+    pixelBudget: Long = minOf(MAX_BITMAP_BYTES, Runtime.getRuntime().maxMemory() / 3 * 2) /
+        ARGB_BYTES_PER_PIXEL,
+): CompressedImageVariants {
     require(source.isFile && source.length() > 0L) { "Capture locale absente" }
     val full = PhotoStorage.webpFileFor(source)
     val thumbnail = PhotoStorage.thumbnailFileFor(full)
     val fullTemp = File(full.parentFile, "${full.name}.tmp")
     val thumbnailTemp = File(thumbnail.parentFile, "${thumbnail.name}.tmp")
-
-    val decoded = requireNotNull(BitmapFactory.decodeFile(source.absolutePath)) {
-        "Décodage impossible"
-    }
-    val orientation = readOrientation(source)
-    val oriented = if (orientation.isIdentity) decoded
-    else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, orientation, true)
-    if (oriented !== decoded) decoded.recycle()
-    val fullBitmap = LanczosBitmapScaler.scaleInside(oriented, profile.maxEdge)
-    if (fullBitmap !== oriented) oriented.recycle()
-    val thumbBitmap = LanczosBitmapScaler.scaleInside(fullBitmap, ImageCompressionEngine.THUMBNAIL_MAX_EDGE)
     try {
-        encodeWebp(fullBitmap, fullTemp, profile.webpQuality)
-        encodeWebp(thumbBitmap, thumbnailTemp, ImageCompressionEngine.THUMBNAIL_QUALITY)
-        checkDecodable(fullTemp)
-        checkDecodable(thumbnailTemp)
-        replaceAtomically(fullTemp, full)
-        replaceAtomically(thumbnailTemp, thumbnail)
+        val bounds = readBounds(source)
+        val dimensions = ImageDimensions(bounds.outWidth, bounds.outHeight)
+        val orientation = readOrientation(source)
+        encodeVariant(source, fullTemp, dimensions, orientation, profile.maxEdge, profile.webpQuality, pixelBudget)
+        // Décode la miniature depuis la source après libération des pixels de l'image principale.
+        encodeVariant(
+            source, thumbnailTemp, dimensions, orientation,
+            ImageCompressionEngine.THUMBNAIL_MAX_EDGE, ImageCompressionEngine.THUMBNAIL_QUALITY, pixelBudget,
+        )
+        checkWebpBounds(fullTemp, profile.maxEdge)
+        checkWebpBounds(thumbnailTemp, ImageCompressionEngine.THUMBNAIL_MAX_EDGE)
+        Os.rename(thumbnailTemp.absolutePath, thumbnail.absolutePath)
+        Os.rename(fullTemp.absolutePath, full.absolutePath)
         return CompressedImageVariants(full, thumbnail)
     } finally {
         fullTemp.delete()
         thumbnailTemp.delete()
-        if (thumbBitmap !== fullBitmap) thumbBitmap.recycle()
-        fullBitmap.recycle()
+    }
+}
+
+private fun encodeVariant(
+    source: File,
+    target: File,
+    dimensions: ImageDimensions,
+    orientation: Matrix,
+    maxEdge: Int,
+    quality: Int,
+    pixelBudget: Long,
+) {
+    val sample = dimensions.sampleSize(maxEdge, pixelBudget, needsOrientation = !orientation.isIdentity)
+    try {
+        encodeSampled(source, target, orientation, maxEdge, quality, sample)
+    } catch (error: OutOfMemoryError) {
+        // Sous pression mémoire, réessaie une fois après libération des pixels du premier essai.
+        if (dimensions.edge / sample <= 1) throw error
+        encodeSampled(source, target, orientation, maxEdge, quality, sample * 2)
+    }
+}
+
+private fun encodeSampled(
+    source: File,
+    target: File,
+    orientation: Matrix,
+    maxEdge: Int,
+    quality: Int,
+    sample: Int,
+) {
+    val options = BitmapFactory.Options().apply {
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inSampleSize = sample
+    }
+    val decoded = requireNotNull(BitmapFactory.decodeFile(source.absolutePath, options)) {
+        "Décodage impossible"
+    }
+    var output: Bitmap? = null
+    try {
+        val targetSize = ImageDimensions(decoded.width, decoded.height).fitInside(maxEdge)
+        val transform = Matrix(orientation).apply {
+            preScale(targetSize.width.toFloat() / decoded.width, targetSize.height.toFloat() / decoded.height)
+        }
+        val rendered = if (transform.isIdentity) decoded else {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, transform, true)
+        }
+        output = rendered
+        if (rendered !== decoded) decoded.recycle()
+        encodeWebp(rendered, target, quality)
+    } finally {
+        output?.takeIf { it !== decoded }?.recycle()
+        if (!decoded.isRecycled) decoded.recycle()
     }
 }
 
 internal fun readOrientation(file: File): Matrix {
-    val orientation = runCatching {
+    val orientation = try {
         ExifInterface(file.absolutePath).getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
             ExifInterface.ORIENTATION_NORMAL,
         )
-    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-    val matrix = Matrix()
-    when (orientation) {
-        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
-        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
-        ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
-        ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }
-        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+    } catch (_: Exception) {
+        ExifInterface.ORIENTATION_NORMAL
     }
-    return matrix
+    return Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                setRotate(90f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                setRotate(270f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
+        }
+    }
 }
 
 private fun encodeWebp(bitmap: Bitmap, target: File, quality: Int) {
@@ -130,18 +207,14 @@ private fun encodeWebp(bitmap: Bitmap, target: File, quality: Int) {
     check(target.length() > 0L) { "WebP vide" }
 }
 
-private fun checkDecodable(file: File) {
-    val decoded = BitmapFactory.decodeFile(file.absolutePath)
-    check(decoded != null) { "WebP illisible" }
-    decoded.recycle()
-}
-
-private fun replaceAtomically(temp: File, target: File) {
-    if (target.exists()) target.delete()
-    check(temp.renameTo(target)) { "Impossible de finaliser ${target.name}" }
-}
-
 internal fun readBounds(file: File): BitmapFactory.Options = BitmapFactory.Options().apply {
     inJustDecodeBounds = true
     BitmapFactory.decodeFile(file.absolutePath, this)
+}
+
+private fun checkWebpBounds(file: File, maxEdge: Int) {
+    val bounds = readBounds(file)
+    check(bounds.outMimeType == "image/webp" && bounds.outWidth in 1..maxEdge && bounds.outHeight in 1..maxEdge) {
+        "WebP illisible ou dimensions invalides"
+    }
 }

@@ -1,3 +1,4 @@
+import { AppVersionService } from '../app-version/app-version.service';
 import { AuthService } from '../auth/auth.service';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -16,6 +17,7 @@ describe('AdminController', () => {
     const controller = new AdminController(
       {} as AdminService,
       { createManualPasswordReset } as unknown as AuthService,
+      {} as AppVersionService,
     );
 
     const res = await controller.createPasswordReset({
@@ -34,6 +36,7 @@ describe('AdminController', () => {
     const controller = new AdminController(
       {} as AdminService,
       { createManualPasswordReset } as unknown as AuthService,
+      {} as AppVersionService,
     );
 
     await controller.createPasswordReset({
@@ -57,6 +60,7 @@ describe('AdminController', () => {
     const controller = new AdminController(
       { reports, resolveReport } as unknown as AdminService,
       {} as AuthService,
+      {} as AppVersionService,
     );
 
     await controller.reports('open', 1, 20);
@@ -77,6 +81,7 @@ describe('AdminController', () => {
     const controller = new AdminController(
       { reportMedia } as unknown as AdminService,
       {} as AuthService,
+      {} as AppVersionService,
     );
     const setHeader = jest.fn();
     const send = jest.fn();
@@ -86,5 +91,31 @@ describe('AdminController', () => {
     expect(setHeader).toHaveBeenCalledWith('Content-Type', 'image/webp');
     expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(send).toHaveBeenCalledWith(Buffer.from('webp-bytes'));
+  });
+
+  it('getAppVersion / updateAppVersion : délègue à AppVersionService', async () => {
+    const parsePlatform = jest.fn().mockReturnValue('android');
+    const getRelease = jest.fn().mockResolvedValue({ latestVersionCode: 43 });
+    const upsertRelease = jest.fn().mockResolvedValue({ latestVersionCode: 44 });
+    const controller = new AdminController(
+      {} as AdminService,
+      {} as AuthService,
+      { parsePlatform, getRelease, upsertRelease } as unknown as AppVersionService,
+    );
+
+    const current = await controller.getAppVersion('android');
+    const updated = await controller.updateAppVersion('android', {
+      latestVersionCode: 44,
+      latestVersionName: '1.25.4',
+    });
+
+    expect(parsePlatform).toHaveBeenCalledWith('android');
+    expect(getRelease).toHaveBeenCalledWith('android');
+    expect(upsertRelease).toHaveBeenCalledWith('android', {
+      latestVersionCode: 44,
+      latestVersionName: '1.25.4',
+    });
+    expect(current).toEqual({ latestVersionCode: 43 });
+    expect(updated).toEqual({ latestVersionCode: 44 });
   });
 });

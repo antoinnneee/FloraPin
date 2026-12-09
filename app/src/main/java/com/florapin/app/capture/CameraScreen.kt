@@ -1,6 +1,10 @@
 package com.florapin.app.capture
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
@@ -8,6 +12,8 @@ import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -39,11 +45,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +60,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +72,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -73,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.florapin.app.MainActivity
@@ -80,14 +91,27 @@ import com.florapin.app.R
 import com.florapin.app.location.GpsFixState
 import com.florapin.app.permission.findActivity
 import com.florapin.app.util.Haptics
-import kotlinx.coroutines.delay
+import java.io.File
 import java.util.Locale
-import kotlin.math.exp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
 private const val TAG = "CameraScreen"
+private const val CAMERA_URI_FLAGS =
+    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+private val NativeTakePicture = object : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input).apply {
+            addFlags(CAMERA_URI_FLAGS)
+            clipData = ClipData.newRawUri("Photo", input)
+        }
+}
 
 private val CameraInk = Color(0xFF0A0D0B)
 private val CameraGlass = Color(0xD9141916)
@@ -165,10 +189,12 @@ fun CameraScreen(
     onPhotoSaved: (Uri) -> Unit,
     gpsFix: GpsFixState = GpsFixState.Searching,
     modifier: Modifier = Modifier,
+    isSavingPhoto: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
+    val deliverPhoto by rememberUpdatedState(onPhotoSaved)
 
     val controller = remember {
         LifecycleCameraController(context).apply {
@@ -192,9 +218,13 @@ fun CameraScreen(
     var linearZoom by remember { mutableFloatStateOf(0f) }
     var cameraReady by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var nativePhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var savingCameraPhoto by remember { mutableStateOf(false) }
+    val nativeCameraOpen = nativePhotoPath != null
+    val isCapturing = savingCameraPhoto || nativeCameraOpen || pendingPhotoPath != null || isSavingPhoto
 
-    DisposableEffect(lifecycleOwner) {
-        controller.bindToLifecycle(lifecycleOwner)
+    DisposableEffect(lifecycleOwner, nativeCameraOpen) {
         val zoomObserver = Observer<ZoomState?> { state ->
             if (state != null) {
                 cameraReady = true
@@ -204,7 +234,12 @@ fun CameraScreen(
                 linearZoom = state.linearZoom
             }
         }
-        controller.zoomState.observe(lifecycleOwner, zoomObserver)
+        if (!nativeCameraOpen) {
+            controller.bindToLifecycle(lifecycleOwner)
+            controller.zoomState.observe(lifecycleOwner, zoomObserver)
+        } else {
+            cameraReady = false
+        }
         onDispose {
             controller.zoomState.removeObserver(zoomObserver)
             controller.unbind()
@@ -262,28 +297,70 @@ fun CameraScreen(
         }
     }
 
-    var isCapturing by remember { mutableStateOf(false) }
+    val nativeLauncher = rememberLauncherForActivityResult(NativeTakePicture) { saved ->
+        val photo = nativePhotoPath?.let(::File) ?: return@rememberLauncherForActivityResult
+        context.revokeUriPermission(nativePhotoUri(context, photo), CAMERA_URI_FLAGS)
+        nativePhotoPath = null
+        if (saved) {
+            pendingPhotoPath = photo.absolutePath
+        } else {
+            photo.delete()
+        }
+    }
+
+    LaunchedEffect(pendingPhotoPath) {
+        val photo = pendingPhotoPath?.let(::File) ?: return@LaunchedEffect
+        val validPhoto = withContext(Dispatchers.IO) {
+            val bounds = readBounds(photo)
+            photo.parentFile == PhotoStorage.photosDir(context) &&
+                bounds.outWidth > 0 && bounds.outHeight > 0
+        }
+        if (!validPhoto) {
+            photo.delete()
+            pendingPhotoPath = null
+            Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
+            return@LaunchedEffect
+        }
+        deliverPhoto(Uri.fromFile(photo))
+        pendingPhotoPath = null
+    }
+
     val onShutter = {
-        if (!isCapturing) {
-            isCapturing = true
+        if (cameraReady && !savingCameraPhoto && nativePhotoPath == null && pendingPhotoPath == null && !isSavingPhoto) {
+            savingCameraPhoto = true
             Haptics.tap(haptic)
             takePhoto(
                 controller = controller,
                 context = context,
-                onSaved = { uri ->
-                    isCapturing = false
-                    onPhotoSaved(uri)
+                onSaved = { photo ->
+                    pendingPhotoPath = photo.absolutePath
+                    savingCameraPhoto = false
                 },
                 onError = { exc ->
-                    isCapturing = false
+                    savingCameraPhoto = false
                     Log.e(TAG, "Échec de la capture", exc)
-                    Toast.makeText(
-                        context,
-                        "La photo n'a pas pu être prise",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
                 },
             )
+        }
+    }
+
+    val onNativeCamera = {
+        if (!savingCameraPhoto && nativePhotoPath == null && pendingPhotoPath == null && !isSavingPhoto) {
+            val photo = PhotoStorage.newPhotoFile(context)
+            try {
+                nativePhotoPath = photo.absolutePath
+                nativeLauncher.launch(nativePhotoUri(context, photo))
+            } catch (error: ActivityNotFoundException) {
+                nativePhotoPath = null
+                photo.delete()
+                Toast.makeText(context, R.string.camera_native_unavailable, Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                nativePhotoPath = null
+                photo.delete()
+                Log.w(TAG, "Ouverture de l’appareil photo du téléphone impossible", error)
+                Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -408,6 +485,7 @@ fun CameraScreen(
                 controller.setLinearZoom(value)
             },
             onShutter = onShutter,
+            onNativeCamera = onNativeCamera,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -645,6 +723,7 @@ private fun CameraBottomControls(
     onSettingsChange: (ProSettings) -> Unit,
     onLinearZoom: (Float) -> Unit,
     onShutter: () -> Unit,
+    onNativeCamera: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = if (mode == CameraMode.PRO) CameraAmber else CameraGreen
@@ -687,11 +766,27 @@ private fun CameraBottomControls(
 
         Spacer(Modifier.height(if (mode == CameraMode.PRO) 8.dp else 12.dp))
 
-        ShutterButton(
-            isCapturing = isCapturing,
-            accent = accent,
-            onClick = onShutter,
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            ShutterButton(isCapturing = isCapturing, accent = accent, onClick = onShutter)
+            Box(Modifier.weight(1f).padding(start = 4.dp), contentAlignment = Alignment.Center) {
+                TextButton(
+                    enabled = !isCapturing,
+                    onClick = onNativeCamera,
+                    colors = ButtonDefaults.textButtonColors(
+                        containerColor = CameraGlass,
+                        contentColor = CameraWhite,
+                    ),
+                ) {
+                    Text(
+                        stringResource(R.string.camera_native),
+                        textAlign = TextAlign.Center,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(10.dp))
 
@@ -1575,23 +1670,32 @@ private fun tapToFocus(
 private fun takePhoto(
     controller: LifecycleCameraController,
     context: android.content.Context,
-    onSaved: (Uri) -> Unit,
-    onError: (ImageCaptureException) -> Unit,
+    onSaved: (File) -> Unit,
+    onError: (Exception) -> Unit,
 ) {
     val photoFile = PhotoStorage.newPhotoFile(context)
     val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
-    controller.takePicture(
-        outputOptions,
-        ContextCompat.getMainExecutor(context),
-        object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(results: ImageCapture.OutputFileResults) {
-                onSaved(results.savedUri ?: Uri.fromFile(photoFile))
-            }
+    try {
+        controller.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                    onSaved(photoFile)
+                }
 
-            override fun onError(exception: ImageCaptureException) {
-                onError(exception)
-            }
-        },
-    )
+                override fun onError(exception: ImageCaptureException) {
+                    photoFile.delete()
+                    onError(exception)
+                }
+            },
+        )
+    } catch (error: RuntimeException) {
+        photoFile.delete()
+        onError(error)
+    }
 }
+
+private fun nativePhotoUri(context: Context, photo: File): Uri =
+    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)

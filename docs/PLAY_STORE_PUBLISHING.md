@@ -14,7 +14,7 @@ choix par défaut ; `production` doit rester protégée par une approbation GitH
 - Les actions tierces sont épinglées par leur SHA de commit.
 - Aucun JSON de compte de service Google n'est stocké dans GitHub :
   l'authentification utilise Workload Identity Federation (OIDC).
-- Les fichiers Firebase, keystore et identifiants OIDC temporaires sont supprimés
+- Les fichiers keystore et identifiants OIDC temporaires sont supprimés
   du runner à la fin du job.
 
 ## 1. Préparer Google Play et Google Cloud
@@ -52,7 +52,6 @@ Ajouter les secrets suivants :
 
 | Secret | Contenu |
 | --- | --- |
-| `GOOGLE_SERVICES_JSON_BASE64` | `app/google-services.json` encodé en Base64 |
 | `MAPTILER_API_KEY` | Clé API MapTiler intégrée au bundle Android |
 | `RELEASE_KEYSTORE_BASE64` | Keystore d'upload Play Store encodé en Base64 |
 | `RELEASE_STORE_PASSWORD` | Mot de passe du keystore |
@@ -62,12 +61,11 @@ Ajouter les secrets suivants :
 Sous PowerShell, encoder un fichier sans l'afficher :
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes('app/google-services.json')) |
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('florapin-release.jks')) |
     Set-Clipboard
 ```
 
-Remplacer le chemin par celui du keystore pour créer
-`RELEASE_KEYSTORE_BASE64`. Ne jamais coller ces valeurs dans un fichier suivi.
+Ne jamais coller ces valeurs dans un fichier suivi.
 
 La clé MapTiler est nécessaire au moment de la compilation : toute modification
 du secret exige donc de construire et publier un nouveau bundle. Comme une clé

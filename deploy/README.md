@@ -30,8 +30,8 @@ docker compose up -d --build
   fois `ADMIN_DASHBOARD_TOKEN` renseigné dans `deploy/.env`. Il inventorie les
   données et images ; son jeton ne doit être communiqué qu'aux administrateurs.
 - **Ports** (configurables dans `.env`, défauts entre parenthèses) :
-  `HTTP_PORT` (80) publie Caddy sur l'hôte — **mettre une valeur non privilégiée
-  (ex. `8088`) quand un reverse-proxy hôte est devant**, cf. `DEPLOYMENT.md` ;
+  `HTTP_PORT` (80) publie Caddy sur `127.0.0.1`. Utiliser le port `8088` avec
+  le vhost nginx fourni, cf. `DEPLOYMENT.md`.
   `API_PORT` (3000) port interne de l'API ; et `DB_HOST_PORT`/`MINIO_HOST_PORT`/
   `MINIO_CONSOLE_HOST_PORT` (5432/9000/9001) publiés sur l'hôte **en dev seulement**.
 - Le schéma SQL (`backend/db/schema.sql`) est appliqué **au premier démarrage**

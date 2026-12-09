@@ -38,6 +38,7 @@ const MONITORED_TABLES = [
   'device_tokens',
   'client_logs',
   'abuse_reports',
+  'app_releases',
 ] as const;
 
 interface CountRow {

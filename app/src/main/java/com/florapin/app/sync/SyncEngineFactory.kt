@@ -41,6 +41,7 @@ object SyncEngineFactory {
             syncApi = apis.sync,
             flowersApi = apis.flowers,
             uploadFlowerImage = { serverId, file ->
+                ensureUploadableWebp(file)
                 val contentKey = resolveFlowerContentKey(flowerRepo, serverId)
                 val thumb = requireThumbnail(file)
                 val updated = apis.flowers.uploadImage(
@@ -73,6 +74,7 @@ object SyncEngineFactory {
                 photos = PhotoRepository.from(context),
                 photosApi = apis.photos,
                 uploadPhotoImage = { flowerServerId, photoServerId, file ->
+                    ensureUploadableWebp(file)
                     val contentKey = resolveFlowerContentKey(flowerRepo, flowerServerId)
                     val thumb = requireThumbnail(file)
                     val photoDto = apis.photos.uploadImage(
@@ -145,8 +147,24 @@ object SyncEngineFactory {
         }
     }
 
+    /**
+     * Garantit qu'aucun JPEG brut ne quitte l'app et signale explicitement un
+     * fichier local disparu ([MissingLocalImageException]) pour purger
+     * `imagePendingUpload`.
+     */
+    private fun ensureUploadableWebp(file: File) {
+        if (!file.isFile || file.length() == 0L) {
+            throw MissingLocalImageException("Image locale introuvable : ${file.name}")
+        }
+        check(file.extension.equals("webp", ignoreCase = true)) {
+            "Image non encore convertie en WebP : ${file.name}"
+        }
+    }
+
     private fun requireThumbnail(full: File): File =
         PhotoStorage.thumbnailFileFor(full).also {
-            require(it.isFile && it.length() > 0L) { "Miniature WebP absente" }
+            if (!it.isFile || it.length() == 0L) {
+                throw MissingLocalImageException("Miniature WebP absente : ${it.name}")
+            }
         }
 }

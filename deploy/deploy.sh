@@ -108,7 +108,8 @@ fi
 remote_ssh() { ssh -o "ControlPath=$SSH_MUX_SOCKET" "$REMOTE_USER@$REMOTE_HOST" "$@"; }
 remote_sync() {
     # $1 = source locale (avec / final pour le contenu), $2 = sous-dossier distant
-    rsync -az --delete -e "ssh -o ControlPath=$SSH_MUX_SOCKET" "$@"
+    rsync -az --delete --include '.env.example' --exclude '.env' --exclude '.env.*' \
+        -e "ssh -o ControlPath=$SSH_MUX_SOCKET" "$@"
 }
 # Exécute une commande distante nécessitant les droits root. Le mot de passe est
 # transmis à `sudo -S` par le canal stdin de SSH (le master multiplexé est déjà
@@ -136,9 +137,31 @@ remote_ssh "mkdir -p '$REMOTE_DIR/backend' '$REMOTE_DIR/landing' '$REMOTE_DIR/de
 # déploiement (où l'on s'arrête pour le .env), tous les fichiers sont déjà
 # présents sur le serveur.
 echo "📦 Synchronisation de deploy/..."
-remote_sync --exclude '.env' --exclude '.deployEnv' \
+remote_sync --exclude '.deployEnv' \
     --exclude 'docker-compose.override.yml' --exclude 'deploy.sh' \
     "$REPO_ROOT/deploy/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_DIR/deploy/" || exit 1
+
+# --- Version Android publiée pour l'API (/api/v1/app-version/android) ---
+# Extrait automatiquement versionCode et versionName depuis app/build.gradle.kts
+# dans backend/app-version.json AVANT le rsync de backend/, afin que l'image
+# Docker de l'API connaisse toujours la dernière version sans intervention manuelle.
+GRADLE_FILE="$REPO_ROOT/app/build.gradle.kts"
+BACKEND_VERSION_JSON="$REPO_ROOT/backend/app-version.json"
+APP_VERSION=""
+APP_VERSION_CODE=""
+if [ -f "$GRADLE_FILE" ]; then
+    APP_VERSION=$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$GRADLE_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+    APP_VERSION_CODE=$(grep -oE 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$GRADLE_FILE" | head -1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+    if [ -n "$APP_VERSION" ] && [ -n "$APP_VERSION_CODE" ]; then
+        printf '{\n  "android": {\n    "latestVersionCode": %s,\n    "latestVersionName": "%s"\n  }\n}\n' \
+            "$APP_VERSION_CODE" "$APP_VERSION" > "$BACKEND_VERSION_JSON"
+        echo "🏷️  Version Android API alignée sur l'app : $APP_VERSION (versionCode $APP_VERSION_CODE)."
+    else
+        echo "⚠️  versionName/versionCode introuvable dans build.gradle.kts ; backend/app-version.json inchangé."
+    fi
+else
+    echo "ℹ️  app/build.gradle.kts absent ; backend/app-version.json inchangé (valeur commitée conservée)."
+fi
 
 echo "📦 Synchronisation de backend/..."
 remote_sync --exclude 'node_modules/' --exclude 'dist/' \
@@ -148,18 +171,13 @@ remote_sync --exclude 'node_modules/' --exclude 'dist/' \
 # La vitrine annonce la VRAIE version de l'app distribuée (« Bêta <ver> »).
 # La source de vérité est `versionName` dans app/build.gradle.kts, mais le dossier
 # app/ N'EST PAS synchronisé sur le VPS (le build Astro ne voit que landing/). On
-# extrait donc la version ICI (app/ disponible en local) et on l'écrit dans
-# landing/src/version.json, lu par config.ts au build. Fait AVANT le rsync de landing/.
-GRADLE_FILE="$REPO_ROOT/app/build.gradle.kts"
+# écrit donc la version extraite dans landing/src/version.json, lu par config.ts au build.
 VERSION_JSON="$REPO_ROOT/landing/src/version.json"
-if [ -f "$GRADLE_FILE" ]; then
-    APP_VERSION=$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$GRADLE_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-    if [ -n "$APP_VERSION" ]; then
-        printf '{\n  "version": "%s"\n}\n' "$APP_VERSION" > "$VERSION_JSON"
-        echo "🏷️  Version de la vitrine alignée sur l'app : $APP_VERSION."
-    else
-        echo "⚠️  versionName introuvable dans build.gradle.kts ; version.json inchangé."
-    fi
+if [ -n "$APP_VERSION" ]; then
+    printf '{\n  "version": "%s"\n}\n' "$APP_VERSION" > "$VERSION_JSON"
+    echo "🏷️  Version de la vitrine alignée sur l'app : $APP_VERSION."
+elif [ -f "$GRADLE_FILE" ]; then
+    echo "⚠️  versionName introuvable dans build.gradle.kts ; version.json inchangé."
 else
     echo "ℹ️  app/build.gradle.kts absent ; version.json inchangé (valeur commitée conservée)."
 fi
@@ -244,6 +262,7 @@ fi
 # dernière install réussie. Tout écart (lock modifié, node_modules supprimé,
 # empreinte absente) retombe sur un `npm ci` complet : jamais d'état bancal.
 # Le volume de cache npm reste monté pour accélérer ce cas-là.
+# Le tag Node 22 est rafraîchi pour respecter la version minimale d'Astro.
 echo "🏗️  Build de la vitrine (Astro) dans un conteneur Docker sur le VPS..."
 # Le script traverse trois shells (local -> ssh -> conteneur) : le transmettre
 # en base64 évite que `$LOCK_HASH` ou `$(...)` soient substitués en route.
@@ -260,7 +279,7 @@ fi
 npm run build
 LANDING_SCRIPT
 )
-if ! remote_sudo "cd '$REMOTE_DIR' && sudo -S -p '' docker run --rm -v '$REMOTE_DIR/landing':/app -v florapin-npm-cache:/root/.npm -w /app node:22-alpine sh -c 'echo $LANDING_BUILD | base64 -d | sh'"; then
+if ! remote_sudo "cd '$REMOTE_DIR' && sudo -S -p '' docker run --rm --pull=always -v '$REMOTE_DIR/landing':/app -v florapin-npm-cache:/root/.npm -w /app node:22-alpine sh -c 'echo $LANDING_BUILD | base64 -d | sh'"; then
     echo "❌ Échec du build de la vitrine (conteneur Docker)."
     exit 1
 fi

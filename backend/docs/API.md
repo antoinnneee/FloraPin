@@ -310,6 +310,23 @@ caractères et la route à 5 envois par minute. La réponse est
 `201 { id, createdAt }`. Les rapports sont consultables uniquement depuis la
 console d'administration protégée.
 
+## Versions d'application (`/app-version`)
+
+| Méthode | Chemin                      | Description |
+|---------|-----------------------------|-------------|
+| GET     | `/app-version/:platform`    | Public (`android` ou `desktop`). Renvoie `{ platform, latestVersionCode, latestVersionName, minVersionCode, releaseNotes, storeUrl, updatedAt }` (`Cache-Control: public, max-age=300`, 30 req/min). Ne collecte aucune donnée personnelle. |
+| GET     | `/admin/app-version/:platform` | Protégé `x-admin-token`. Lit la configuration courante. |
+| PUT     | `/admin/app-version/:platform` | Protégé `x-admin-token`. Met à jour `{ latestVersionCode, latestVersionName, minVersionCode?, releaseNotes?, storeUrl? }` en base (`app_releases`). |
+
+Remplace Google Play In-App Updates : l'application Android interroge ce service
+auto-hébergé au démarrage (sans identifiant utilisateur ni appareil) et affiche
+l'alerte de mise à jour avec notes de version lorsque `latestVersionCode` dépasse
+la version installée. Synchronisé automatiquement au déploiement (`deploy/deploy.sh`
+extrait `versionCode`/`versionName` de `app/build.gradle.kts` vers `backend/app-version.json`,
+embarqué dans l'image Docker) et au démarrage du serveur (`OnApplicationBootstrap`),
+sans jamais écraser une version plus récente déjà renseignée via la console
+`/api/v1/admin/dashboard`.
+
 ## Limites & quotas
 
 **Rate limiting** (`@nestjs/throttler`, par IP) :

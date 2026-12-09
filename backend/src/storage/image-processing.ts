@@ -11,6 +11,8 @@ export interface EncodedImage {
 const FULL_MAX_EDGE = 2048;
 /** Côté max (px) de la miniature servie en galerie/feed. */
 const THUMBNAIL_MAX_EDGE = 400;
+/** Budget maximal de pixels en entrée (protège contre les bombes de décompression). */
+const MAX_INPUT_PIXELS = 64_000_000;
 
 /**
  * Formats d'entrée acceptés, tels qu'identifiés par sharp à partir des OCTETS
@@ -36,7 +38,12 @@ export async function encodeWebp(input: Buffer): Promise<EncodedImage> {
   // planter l'encodage en 500.
   let format: string | undefined;
   try {
-    format = (await sharp(input, { failOn: 'none' }).metadata()).format;
+    format = (
+      await sharp(input, {
+        failOn: 'none',
+        limitInputPixels: MAX_INPUT_PIXELS,
+      }).metadata()
+    ).format;
   } catch {
     throw new BadRequestException(
       'Le fichier fourni n’est pas une image reconnue.',
@@ -50,7 +57,11 @@ export async function encodeWebp(input: Buffer): Promise<EncodedImage> {
 
   try {
     // failOn: 'none' = tolérant aux fichiers légèrement malformés (POC).
-    const base = sharp(input, { failOn: 'none' }).rotate();
+    const base = sharp(input, {
+      failOn: 'none',
+      limitInputPixels: MAX_INPUT_PIXELS,
+      pages: 1,
+    }).rotate();
 
     const full = await base
       .clone()

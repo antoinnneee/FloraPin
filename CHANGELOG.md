@@ -18,6 +18,20 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 ## [Non publié]
 
 ### Ajouté
+- **Mentions légales LCEN et conformité RGPD complète sur la vitrine (`landing/`).**
+  - Nouvelle page `/mentions-legales` (`landing/src/pages/mentions-legales.astro`,
+    liée dans `Footer.astro`) précisant l'éditeur (Antoine Bureau — PattouneCorp),
+    l'auto-hébergement en France (OVH SAS uniquement DNS), la propriété intellectuelle
+    et les crédits (GeoNames CC BY 4.0, MapTiler AG / OpenStreetMap ODbL / MapLibre GL,
+    polices SIL OFL).
+  - Refonte complète de `/politique-de-confidentialite` (`politique-de-confidentialite.astro`)
+    avec correction des variables CSS (`--tilleul`/`--encre`/`--feuille`), chiffrement
+    E2EE, diagnostic opt-in, bases légales RGPD, seul prestataire externe MapTiler AG
+    (Suisse, adéquation UE), durées de conservation, majorité numérique (15 ans), droits
+    RGPD et réclamation CNIL.
+  - Mise à jour de `/suppression-compte` (`suppression-compte.astro`) avec le parcours
+    in-app exact (**Profil → Configuration → « Supprimer mon compte »**) et la liste
+    complète des données supprimées.
 - **Comparaison avant/après dans la galerie.** QuickSRNet ×4 traite une copie de la photo principale ou additionnelle. Le curseur permet de comparer les images. La validation remplace la photo et prépare son envoi si elle était synchronisée.
 - **Chiffrement de bout en bout (`encryptionVersion = 1`) et coffre de clés.**
   - Backend : tables `user_keys`, `flower_keys`, colonnes chiffrées sur
@@ -43,8 +57,21 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
     volontaire de la clé unique de la publication signalée pour vérification dans
     l'administration (`GET/POST /admin/reports`), puis suppression de la clé
     divulguée à la résolution (`dismiss`, `delete_content`, `suspend_user`).
+  - Signalement d’une photo partagée validé dans l’application. Vérification
+    sur le VPS de sa réception dans la file de modération et de l’accès à la photo.
+  - Recette d’un signalement E2EE après partage d’une photo chiffrée. La console
+    confirme la validité de la preuve et affiche la photo déchiffrée avec la clé divulguée.
+  - Test manuel du blocage d’un utilisateur dans l’application confirmé par Antoine.
+    Sur l’API de production, deux comptes de recette ont confirmé le retrait
+    des partages et des clés destinataires, ainsi que le refus des interactions
+    dans les deux sens.
+  - Marquage des éléments résolus dans le point C1 de l’audit de prélancement.
   - Page `landing/src/pages/cgu.astro` (`/cgu`) + acceptation explicite des
     CGU et de la politique de confidentialité requise à l'inscription (`RegisterScreen`).
+  - Vérification sur l’APK signé Pieuvre Hub 1.25.3 de l’affichage des liens
+    légaux et du blocage du bouton « Créer mon compte » tant que la case
+    d’acceptation est décochée. Création d’un compte et validation des CGU
+    confirmées par Antoine sur ce même APK.
 - **Réinitialisation manuelle de mot de passe depuis la console d'administration.**
   Nouvel endpoint protégé `POST /api/v1/admin/password-resets` et panneau dédié
   dans le dashboard de supervision (`backend/src/admin/dashboard.html.ts`,
@@ -62,6 +89,84 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   et sombre du Harness (`tools/dsh-florapin-android-emulator/`).
 
 ### Modifié
+- **Finalisation du Lot 2 stabilité, sécurité et ergonomie Android (E7, E13–E18).**
+  - Sécurité réseau (E7) : `app/src/main/res/xml/network_security_config.xml` interdisant
+    le trafic HTTP en clair dès Android 8 (`cleartextTrafficPermitted="false"`), surchargé
+    uniquement en debug.
+  - Résilience Keystore & réactivité UI (E13–E16) : purge de l'alias `AndroidKeyStore` dans
+    `EncryptedTokenStore` en cas de corruption ; dérivations PBKDF2 hors Main Thread
+    (`Dispatchers.Default` dans `SessionManager`) ; analyse QR ZXing sur `SingleThreadExecutor`
+    dédié + `WindowInsets.navigationBars` dans `QrScanScreen` ; cycle de vie MapLibre
+    garantissant `onPause`/`onStop` avant `onDestroy` (`MapViewLifecycle`) ; anti-double-capture
+    et `BackHandler` dans `CaptureFlow`.
+  - Sauvegarde ZIP, sync & messages d'erreur (E17, E18) : inclusion/restauration des
+    miniatures `.thumb.webp` et protection anti-doublons soft-deleted (`BackupExporter`,
+    `BackupImporter`, testés dans `BackupRoundTripTest`) ; chunking du push sync par lots
+    de 50 (`SyncEngine`) ; timeouts OkHttp 4G (15 s / 30 s / 60 s dans `NetworkModule`) ;
+    messages d'erreur en français dans `NetworkError`, `SyncWorker` et `OfflineMap`.
+- **Finalisation du Lot 1 sécurité, vie privée, scalabilité et exploitation backend (E1, E2, E5, E6, E8, E11).**
+  - Vie privée : masquage de `user.email` tant qu'une demande d'amitié est `pending` (`FriendshipsService.toResponse`) et vérification d'amitié/visibilité avant de re-présigner une miniature dans `NotificationsService.list`.
+  - Auth (E5) : rotation atomique des refresh tokens (`UPDATE ... WHERE id=$1 AND revoked_at IS NULL`), blocage des comptes suspendus au refresh, et révocation globale de toutes les sessions en cas de réutilisation d'un jeton déjà consommé.
+  - Scalabilité & SQL (E8) : `SharesService.isVisibleTo` sans chargement des fleurs (`scope = 'all'`/`'flower'` en O(1), jointure ciblée pour `'album'`), filtrage SQL par `ownerId` pour `FriendProfileService`, validation UUID sur le curseur `before` et plafond sur `feed?sort=likes`, projection réduite dans `StorageCleanupService`, et 4 nouveaux index SQL dans `backend/db/schema.sql`.
+  - Exploitation & Admin (E6, E11) : nouvel endpoint `GET /api/v1/health` (vérification PostgreSQL `SELECT 1`), `@Throttle` (30 req/min) sur `AdminController`, bloc Nginx commenté prêt pour restriction IP/VPN sur `/api/v1/admin`, `healthcheck` API, `mem_limit` et rotation de logs Docker (`10m` × 5) dans `deploy/docker-compose.yml`.
+- **Résilience de la synchronisation Android et plafond de relances WorkManager (C12).**
+  - `SyncWorker` exécute la compression locale en best-effort sans bloquer `SyncEngine.sync()`
+    en cas d'image corrompue ; `SyncEngineFactory` refuse toujours d'envoyer un JPEG non
+    converti en WebP (`ensureUploadableWebp`).
+  - Nouvelle politique `SyncRetryPolicy` plafonnant à 5 tentatives `SyncWorker` et
+    `ImageCompressionWorker` et retournant `Result.failure()` sur les erreurs HTTP `4xx`
+    permanentes (hors `408`/`429`).
+  - Nettoyage automatique de `imagePendingUpload` dans `SyncEngine` et `PhotoSyncEngine`
+    lorsqu'un fichier local a disparu (`MissingLocalImageException` / `FileNotFoundException` /
+    HTTP 404), et politique `ExistingWorkPolicy.KEEP` en mode automatique dans `SyncScheduler`.
+  - Tests unitaires ajoutés (`SyncRetryPolicyTest`, `SyncEngineTest`, `PhotoSyncEngineTest`).
+- **Durcissement validation images et fermeture des écritures directes MinIO (C7).**
+  - `backend/src/storage/client-image-variants.ts` : inspection directe des chunks
+    RIFF WebP (`EXIF`, `XMP `, `ANIM`, `ANMF`), `limitInputPixels` borné à
+    `maxEdge²`, rejet `exif`/`xmp`/`iptc` et WebP animés, plafonds de taille
+    en clair et en E2EE (`FPE1` non vide), tests dédiés dans
+    `client-image-variants.spec.ts`.
+  - `backend/src/storage/image-processing.ts` : `limitInputPixels` (64 Mpx) et
+    `pages: 1` sur le réencodage legacy/avatars.
+  - `deploy/Caddyfile` : restriction du proxy public MinIO (`/{$MINIO_BUCKET}/*`)
+    aux méthodes `GET` et `HEAD` (`405` sur toute écriture directe).
+- **Vérification de mise à jour auto-hébergée (suppression de Google Play In-App Updates).**
+  - Backend : table idempotente `app_releases` (`backend/db/schema.sql`), module
+    `backend/src/app-version/` exposant `GET /api/v1/app-version/:platform` (public,
+    sans données personnelles, cache 5 min), détection et synchronisation automatiques
+    au déploiement (`deploy/deploy.sh` extrait `versionCode`/`versionName` depuis
+    `app/build.gradle.kts` vers `backend/app-version.json` embarqué dans `backend/Dockerfile`)
+    et au démarrage (`OnApplicationBootstrap`, sans jamais régresser un override admin),
+    endpoints protégés `GET/PUT /api/v1/admin/app-version/:platform` et panneau de
+    pilotage dans la console d'administration (`backend/src/admin/dashboard.html.ts`).
+  - Android : retrait de `play-app-update` / `play-app-update-ktx` (`app/build.gradle.kts`,
+    `gradle/libs.versions.toml`), remplacement par `AppVersionApi`, `AppUpdateChecker`
+    (cache mémoire 10 min, validation stricte HTTPS, gestion `minVersionCode` et
+    repli silencieux hors ligne) et mise à jour de `UpdatePrompt` + `MainActivity`
+    (affichage du numéro de version et des notes de version).
+- **Localisation GNSS native sans Google Play Services (`LocationManager`).**
+  Suppression de `com.google.android.gms:play-services-location` (`app/build.gradle.kts`,
+  `gradle/libs.versions.toml`). `LocationProvider` interroge directement la puce
+  GNSS (`LocationManager.GPS_PROVIDER`) avec cache récent (≤ 15 s / ≤ 35 m),
+  délai maximal borné à 8 s, repli sur le dernier fix satellite (≤ 5 min) et
+  lecture passive en cas de permission `COARSE` seule.
+- **Géocodage inverse 100 % hors ligne avec lieux-dits et sites naturels (retrait d'Android Geocoder).**
+  Ajout d'un index binaire compact (`app/src/main/assets/places-offline.bin.gz`,
+  ~2,1 Mo, 178 665 lieux issus de GeoNames CC BY 4.0 via `tools/build_offline_places.py`)
+  couvrant les communes françaises, ~44 500 hameaux/lieux-dits, ~8 800 forêts/cols/sommets
+  et les villes du monde. `OfflinePlaceIndex` et `PlaceNameResolver` résolvent
+  les noms de lieux localement (ex. « Lieu-dit, Commune », « Près de … » ou repli
+  `RegionResolver`) pour les fiches, le fil partagé et `OfflineMap.suggestName`,
+  sans jamais envoyer de coordonnées GPS à `android.location.Geocoder`.
+- **Polices embarquées en local et auto-hébergées (retrait de Google Fonts).**
+  L'application Android intègre désormais les fichiers `.ttf` de `Lora` et
+  `Inter` dans `app/src/main/res/font/` (`Type.kt`) sans dépendance
+  `ui-text-google-fonts` ni `font_certs.xml`. La vitrine Astro embarque `Lora`,
+  `Karla` et `IBM Plex Mono` via `@fontsource` (`landing/src/layouts/Layout.astro`)
+  sans aucune requête vers `fonts.googleapis.com` ou `fonts.gstatic.com`.
+- **Viseur Android.** Retrait du traitement QuickSRNet en direct et après déclenchement dans la caméra.
+- **Audit de prélancement.** La recette de l'isolation des galeries Android a été validée sur l'APK signé 1.25.1 (C11).
+- **Notifications Android récupérées par WorkManager.** Vérification à l'ouverture, après authentification et toutes les 15 minutes en arrière-plan lorsque le réseau et Android le permettent. Les alertes locales réutilisent les canaux, le routage et les actions rapides. Un curseur local par compte évite de rejouer l'historique et les notifications déjà lues. Le backend garde Firebase Cloud Messaging pour les anciennes versions Android.
 - **Parcours « Mot de passe oublié » par demande email + saisie de code.**
   `ForgotPasswordScreen` propose désormais d'envoyer une demande préremplie par
   email vers `contact@florapin.pattounecorp.ovh` (avec copie de l'adresse) puis
@@ -77,7 +182,53 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   `MailModule` ; `@Throttle` (10 req/min) ajouté sur `POST /auth/reset-password`
   et `POST /auth/email/verify`.
 
+### Corrigé
+- **App Links Android pour la réinitialisation du mot de passe et la confirmation de l’adresse e-mail.** La vitrine sert `/.well-known/assetlinks.json` avec l’empreinte du certificat Google Play et le manifeste Android active la vérification du domaine pour `/reset` et `/verify`.
+- **Quotas HTTP par adresse client en production.** Le routeur SNI transmet l’adresse au vhost FloraPin via PROXY protocol, Nginx remplace l’en-tête `X-Forwarded-For`, puis Caddy et Express ne font confiance qu’à leur proxy immédiat. Le port Caddy est limité à la boucle locale et les compteurs d’authentification et de l’API utilisent l’adresse client réelle.
+- **Expiration de session Android et accès hors ligne.** Un refus de renouvellement renvoie à la connexion avec un message, en conservant la bibliothèque locale. Une panne réseau ou une erreur serveur permet de se reconnecter au dernier compte mémorisé avec son mot de passe local.
+- **Purge locale après suppression d'un compte Android.** Le compte affiché est vérifié auprès de l'API avant la suppression. Après confirmation, seules sa base, ses photos, ses favoris, ses préférences privées et son cache sont effacés. Une purge interrompue localement peut être reprise pour le même compte par WorkManager.
+- **Sauvegardes ZIP et calcul des régions hors du thread d'affichage.** L'accès
+  aux documents, la compression et la restauration se font sur le dispatcher
+  d'E/S. Les régions compilées sont mises en cache dès le premier chargement et
+  partagées entre le profil, les badges et les libellés de lieux.
+- **Compression des photos haute définition sur Android.** Le décodage JPEG
+  est sous-échantillonné selon la taille de sortie et un budget de mémoire.
+  La rotation EXIF et le redimensionnement sont appliqués en une passe native.
+  La miniature est décodée séparément et la validation WebP ne lit que les
+  dimensions. Si la mémoire manque, la capture est réessayée à une résolution
+  inférieure et les autres photos de la passe continuent.
+- **HTTPS rétabli sur `florapin.pattounecorp.ovh`.** Le certificat Let's Encrypt
+  expiré a été remplacé sur le serveur. Lego renouvelle le certificat par
+  TLS-ALPN-01 sur le port 443. Un timer systemd vérifie l'échéance chaque jour
+  et recharge nginx lorsque le certificat servi doit être actualisé.
+  L'audit de prélancement consigne les contrôles HTTPS et l'état du parcours
+  de réinitialisation manuelle du mot de passe.
+
+### Sécurité
+- **Dépendances npm du backend et de la vitrine actualisées.** Les audits npm
+  complets et limités aux dépendances de production remontent zéro alerte.
+  Le backend utilise le SDK S3 d'AWS pour communiquer avec MinIO. Les opérations
+  de stockage et les transferts via des URL présignées sont couverts par des
+  tests d'intégration. La vitrine passe à Astro 7 et son build Docker récupère
+  une image Node 22 à jour.
+  Correctifs déployés le 8 décembre 2026. Vérification en production de la
+  vitrine, de l'API et des transferts photo (WebP, variantes chiffrées et
+  ancien PUT JPEG présigné).
+- **Déploiement VPS**. La synchronisation protège les fichiers `.env` et leurs
+  variantes dans les trois arborescences déployées, tout en conservant les
+  modèles `.env.example`.
+
 ### Supprimé
+- **Firebase Crashlytics et Google Services retirés de l'application Android.**
+  Suppression des plugins `google-services` et `firebase-crashlytics`, du BOM
+  Firebase (`build.gradle.kts`, `gradle/libs.versions.toml`), des métadonnées du
+  manifeste et des règles ProGuard associées, ainsi que de la dépendance à
+  `google-services.json` dans les workflows CI et Play Store. La remontée de
+  journaux/crashs repose uniquement sur le diagnostic opt-in utilisateur.
+- **Nettoyage du dépôt et de la vitrine.** Les captures et pièces jointes
+  locales sont ignorées par Git. La page de test `/flux-photo` et ses 84 images
+  sont retirées des sources de la vitrine et du VPS (environ 136 Mo). Les
+  anciennes URL renvoient désormais la page d'accueil.
 - **Galerie globale d'images retirée de l'administration.** Suppression de
   `GET /api/v1/admin/images` et de l'inventaire photo global dans
   `dashboard.html.ts` au profit des signalements vérifiés par divulgation
@@ -87,6 +238,32 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
   `PLANTNET_*` (`deploy/docker-compose.yml`, `.env.example`) et des mentions
   dans la documentation ; l'identification reste exclusivement collaborative
   entre amis.
+
+## [1.25.3] — 2026-12-09
+
+### Ajouté
+- **Aperçu QuickSRNet en direct.** Le viseur Android peut traiter le flux CameraX avec QuickSRNet Small ×2 sur GPU. Si le GPU ou la cadence ne convient pas, le viseur ordinaire reprend et le ×4 reste disponible après la prise.
+
+_versionName 1.25.3, versionCode 43._
+
+## [1.25.2] — 2026-12-09
+
+### Ajouté
+- **Deux commandes dans le viseur Android.** QuickSRNet Small agrandit la capture hors ligne avec LiteRT quand l’option est activée. La caméra du téléphone renvoie une photo au flux de capture FloraPin via `FileProvider`.
+
+_versionName 1.25.2, versionCode 42._
+
+## [1.25.1] — 2026-12-09
+
+### Corrigé
+- **Isolation des bibliothèques Android entre comptes.** Room, fichiers photo,
+  favoris et curseurs de synchronisation sont séparés par compte. Une tâche
+  de synchronisation ou un rafraîchissement de jeton en attente ne peut pas
+  basculer vers le compte suivant. Les bibliothèques historiques dont
+  l'attribution est incertaine sont conservées à l'écart de la galerie.
+  APK Android signé publié dans les versions de FloraPin Android sur Pieuvre Hub.
+
+_versionName 1.25.1, versionCode 41._
 
 ## [1.25.0] — 2026-07-28
 

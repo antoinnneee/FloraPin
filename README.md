@@ -27,7 +27,7 @@ FloraPin/
 ├─ app/                  # Application Android (Kotlin + Jetpack Compose)
 │  └─ src/main/java/com/florapin/app/
 │     ├─ capture/        # CameraX : capture + enregistrement
-│     ├─ location/       # FusedLocationProvider (GPS)
+│     ├─ location/       # LocationManager natif (GNSS/GPS)
 │     ├─ data/           # Room (FlowerEntity, DAO, repository)
 │     ├─ gallery/        # Galerie (liste + ViewModel)
 │     ├─ detail/         # Écran détail d'une fleur
@@ -105,7 +105,7 @@ MinIO, mettre `STORAGE_DRIVER=stub` dans `.env`. Le schéma de référence est d
 ## Stack technique
 
 - **App** : Kotlin, Jetpack Compose, CameraX, Room, MapLibre GL, Coil,
-  Navigation Compose, Play Services Location
+  Navigation Compose, LocationManager GNSS natif
 - **Backend** : NestJS, TypeORM, PostgreSQL + PostGIS, MinIO (S3),
   JWT + refresh tokens, Swagger
 - **CI** : GitHub Actions (lint + tests + assembleDebug)

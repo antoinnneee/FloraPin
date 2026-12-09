@@ -1,7 +1,6 @@
 package com.florapin.app.map
 
 import android.app.Application
-import android.location.Geocoder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,15 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.geo.PlaceNameResolver
 import com.florapin.app.ui.components.BloomDownloadIndicator
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -54,7 +52,6 @@ import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -134,7 +131,7 @@ class OfflineMapViewModel(application: Application) : AndroidViewModel(applicati
             }
 
             override fun onError(error: String) {
-                _error.value = error
+                _error.value = "Impossible de charger les cartes hors ligne."
             }
         })
     }
@@ -285,24 +282,20 @@ class OfflineMapViewModel(application: Application) : AndroidViewModel(applicati
     fun suggestName(selection: OfflineMapSelection) {
         _suggestedName.value = null
         viewModelScope.launch {
-            val center = selection.bounds.center
-            _suggestedName.value = withContext(Dispatchers.IO) {
-                resolvePlaceName(center.latitude, center.longitude)
-            }
+            val bounds = selection.bounds
+            val center = bounds.center
+            val latKm = (bounds.latitudeNorth - bounds.latitudeSouth) * 111.32
+            val lonKm = (bounds.longitudeEast - bounds.longitudeWest) * 111.32 *
+                cos(Math.toRadians(center.latitude)).coerceAtLeast(0.05)
+            val spanKm = max(latKm, lonKm)
+            _suggestedName.value = PlaceNameResolver.resolveZoneName(
+                context = getApplication(),
+                latitude = center.latitude,
+                longitude = center.longitude,
+                spanKm = spanKm,
+            )
         }
     }
-
-    @Suppress("DEPRECATION")
-    private fun resolvePlaceName(latitude: Double, longitude: Double): String? = runCatching {
-        val address = Geocoder(getApplication(), Locale.getDefault())
-            .getFromLocation(latitude, longitude, 1)
-            ?.firstOrNull()
-            ?: return@runCatching null
-        address.locality
-            ?.takeIf { it.isNotBlank() }
-            ?: address.subAdminArea?.takeIf { it.isNotBlank() }
-            ?: address.adminArea?.takeIf { it.isNotBlank() }
-    }.getOrNull()
 
     private fun observe(
         region: OfflineRegion,

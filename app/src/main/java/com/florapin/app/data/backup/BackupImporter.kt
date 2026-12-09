@@ -2,7 +2,9 @@ package com.florapin.app.data.backup
 
 import android.content.Context
 import com.florapin.app.capture.PhotoStorage
+import com.florapin.app.data.AccountStorage
 import com.florapin.app.data.AlbumRepository
+import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
 import com.squareup.moshi.Moshi
@@ -10,26 +12,22 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Importe une sauvegarde ZIP (TÂCHE 1.5) produite par [BackupExporter].
  *
  * L'import est une FUSION idempotente, jamais un écrasement :
  *  - les albums sont dédoublonnés par `clientId` ;
- *  - les fleurs par `serverId` si connu, sinon par date de capture (même
- *    heuristique que la détection de doublon de sync, [FlowerRepository.findLocalTwin]) ;
+ *  - les fleurs par `serverId` si connu (y compris les entrées soft-deleted pour
+ *    éviter toute collision UNIQUE), sinon par date de capture ;
  *  - les photos par `serverId` si connu, sinon par (fleur, position).
  *
- * Les champs de synchronisation (`serverId`, `syncState`, `updatedAt`…) sont
- * restaurés tels quels : une fleur déjà synchronisée reste SYNCED et n'est pas
- * re-poussée. Les identifiants LOCAUX changent (auto-générés) : on remappe les
- * relations (appartenances d'album, photos → fleur) via des tables de
- * correspondance.
- *
- * Le ZIP est lu en flux ; chaque image est d'abord extraite dans un dossier
- * temporaire (tampon, jamais l'image entière en mémoire), puis seuls les
- * fichiers réellement rattachés à une nouvelle ligne sont déplacés vers le
- * stockage privé.
+ * Chaque fichier image est copié avec sa miniature `.thumb.webp` si présente
+ * dans l'archive.
  */
 class BackupImporter(
     private val flowers: FlowerRepository,
@@ -40,34 +38,25 @@ class BackupImporter(
     private val moshi: Moshi = Moshi.Builder().build(),
 ) {
 
-    /**
-     * Lit l'archive depuis [input] (flux d'un document SAF) et fusionne son
-     * contenu dans la base locale. [input] n'est pas fermé ici.
-     *
-     * @throws IOException si l'archive est illisible ou ne contient pas de
-     *   manifeste valide.
-     */
-    suspend fun import(input: InputStream): BackupImportResult {
+    suspend fun import(input: InputStream): BackupImportResult = withContext(Dispatchers.IO) {
         val staging = File(tempDir, "backup_import_${System.nanoTime()}").apply { mkdirs() }
         try {
             val manifest = extract(input, staging)
                 ?: throw IOException("Archive invalide : manifeste absent ou illisible.")
-            return merge(manifest, File(staging, BackupManifest.PHOTOS_DIR))
+            merge(manifest, File(staging, BackupManifest.PHOTOS_DIR))
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    /**
-     * Décompresse l'archive : le manifeste est parsé en mémoire (métadonnées
-     * légères), les images sont écrites en flux dans `staging/photos/`.
-     */
-    private fun extract(input: InputStream, staging: File): BackupManifest? {
+    private suspend fun extract(input: InputStream, staging: File): BackupManifest? {
+        val work = currentCoroutineContext()
         var manifest: BackupManifest? = null
         val photosStaging = File(staging, BackupManifest.PHOTOS_DIR).apply { mkdirs() }
         ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
+                work.ensureActive()
                 val name = entry.name
                 when {
                     entry.isDirectory -> Unit
@@ -78,8 +67,7 @@ class BackupImporter(
                         }.getOrNull()
                     }
                     name.startsWith("${BackupManifest.PHOTOS_DIR}/") -> {
-                        // Nom de base uniquement (anti-« zip slip » : on ignore
-                        // toute composante de chemin de l'entrée).
+                        // Nom de base uniquement (anti-« zip slip »).
                         val fileName = name.substringAfterLast('/')
                         if (fileName.isNotBlank()) {
                             File(photosStaging, fileName).outputStream().use { out ->
@@ -96,22 +84,23 @@ class BackupImporter(
     }
 
     private suspend fun merge(manifest: BackupManifest, photosStaging: File): BackupImportResult {
-        // --- Fleurs : dédoublonnage serverId, puis date de capture ---
         val existingFlowers = flowers.allForBackup()
         val flowerByServerId = existingFlowers
             .mapNotNull { f -> f.serverId?.let { it to f.id } }
             .toMap()
+            .toMutableMap()
         val localFlowerByCreatedAt = existingFlowers
-            .filter { it.serverId == null }
+            .filter { it.serverId == null && it.deletedAt == null }
             .associate { it.createdAt to it.id }
+            .toMutableMap()
 
-        // Correspondance id LOCAL d'origine → id LOCAL effectif (existant ou créé).
         val flowerIdMap = HashMap<Long, Long>()
         var flowersAdded = 0
         var flowersSkipped = 0
         for (bf in manifest.flowers) {
             val existingId = when {
                 bf.serverId != null -> flowerByServerId[bf.serverId]
+                    ?: flowers.findByServerId(bf.serverId)?.id
                 else -> localFlowerByCreatedAt[bf.createdAt]
             }
             if (existingId != null) {
@@ -121,12 +110,18 @@ class BackupImporter(
                 val imagePath = copyImage(bf.imageFile, photosStaging)
                 val newId = flowers.insert(bf.toEntity(imagePath))
                 flowerIdMap[bf.id] = newId
+                if (bf.serverId != null) {
+                    flowerByServerId[bf.serverId] = newId
+                } else {
+                    localFlowerByCreatedAt[bf.createdAt] = newId
+                }
                 flowersAdded++
             }
         }
 
-        // --- Albums : dédoublonnage par clientId ---
-        val albumByClientId = albums.allActive().associate { it.clientId to it.id }
+        val albumByClientId = albums.allActive()
+            .associate { it.clientId to it.id }
+            .toMutableMap()
         val albumIdMap = HashMap<Long, Long>()
         var albumsAdded = 0
         var albumsSkipped = 0
@@ -139,30 +134,30 @@ class BackupImporter(
                 val coverFlowerId = ba.coverFlowerId?.let { flowerIdMap[it] }
                 val newId = albums.insert(ba.toEntity(coverFlowerId))
                 albumIdMap[ba.id] = newId
+                albumByClientId[ba.clientId] = newId
                 albumsAdded++
             }
         }
 
-        // --- Appartenances : remappage des deux extrémités ---
         for (ref in manifest.crossRefs) {
             val albumId = albumIdMap[ref.albumId] ?: continue
             val flowerId = flowerIdMap[ref.flowerId] ?: continue
             albums.addCrossRefForBackup(albumId, flowerId)
         }
 
-        // --- Photos : dédoublonnage serverId, puis (fleur, position) ---
         val existingPhotos = photos.allForBackup()
         val photoServerIds = existingPhotos.mapNotNull { it.serverId }.toHashSet()
         val existingPhotoKeys = existingPhotos
-            .filter { it.serverId == null }
+            .filter { it.serverId == null && it.deletedAt == null }
             .map { it.flowerLocalId to it.position }
             .toHashSet()
         var photosAdded = 0
         var photosSkipped = 0
         for (bp in manifest.photos) {
-            val flowerId = flowerIdMap[bp.flowerLocalId] ?: continue // fleur orpheline
+            val flowerId = flowerIdMap[bp.flowerLocalId] ?: continue
             val isDuplicate = when {
-                bp.serverId != null -> bp.serverId in photoServerIds
+                bp.serverId != null -> bp.serverId in photoServerIds ||
+                    photos.findByServerId(bp.serverId) != null
                 else -> (flowerId to bp.position) in existingPhotoKeys
             }
             if (isDuplicate) {
@@ -186,11 +181,6 @@ class BackupImporter(
         )
     }
 
-    /**
-     * Déplace l'image [fileName] du dossier de staging vers le stockage privé et
-     * renvoie son chemin absolu. Renvoie "" si aucun fichier n'est associé (fleur
-     * distante seule) ou si le fichier est absent de l'archive.
-     */
     private fun copyImage(fileName: String?, photosStaging: File): String {
         if (fileName.isNullOrBlank()) return ""
         val source = File(photosStaging, fileName)
@@ -198,18 +188,23 @@ class BackupImporter(
         photosDir.mkdirs()
         val target = File(photosDir, fileName)
         source.copyTo(target, overwrite = true)
+        val thumbName = PhotoStorage.thumbnailFileFor(target).name
+        val stagedThumb = File(photosStaging, thumbName)
+        if (stagedThumb.isFile && stagedThumb.length() > 0L) {
+            stagedThumb.copyTo(File(photosDir, thumbName), overwrite = true)
+        }
         return target.absolutePath
     }
 
     companion object {
-        /** Câble l'importeur sur les repositories et le stockage privé. */
-        fun from(context: Context): BackupImporter {
+        internal fun from(context: Context, storage: AccountStorage): BackupImporter {
             val app = context.applicationContext
+            val db = FloraDatabase.getInstance(app, storage)
             return BackupImporter(
-                flowers = FlowerRepository.from(app),
-                albums = AlbumRepository.from(app),
-                photos = PhotoRepository.from(app),
-                photosDir = PhotoStorage.photosDir(app),
+                flowers = FlowerRepository(db.flowerDao()),
+                albums = AlbumRepository(db.albumDao()),
+                photos = PhotoRepository(db.photoDao()),
+                photosDir = storage.photosDir(app),
                 tempDir = app.cacheDir,
             )
         }

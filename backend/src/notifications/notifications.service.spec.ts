@@ -225,4 +225,20 @@ describe('NotificationsService', () => {
     expect(stored.data).not.toHaveProperty('byUserName');
     expect(stored.data).toEqual({ flowerId: 'flower-x', byUserId: 'marie' });
   });
+
+  it('ne re-présigne pas la miniature si needsIdentification est repassé à false', async () => {
+    flowers.store.set('flower-done', {
+      id: 'flower-done',
+      ownerId: 'marie',
+      needsIdentification: false,
+      thumbnailKey: 'thumbs/done.webp',
+    });
+    await service.create(USER, 'identification_requested', {
+      flowerId: 'flower-done',
+      byUserId: 'marie',
+    });
+
+    const [item] = await service.list(USER);
+    expect(item.data.thumbnailUrl).toBeUndefined();
+  });
 });

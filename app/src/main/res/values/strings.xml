@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="session_expired">Ta session a expiré. Reconnecte-toi.</string>
     <string name="app_name">FloraPin</string>
+    <string name="camera_native">Caméra du téléphone</string>
+    <string name="camera_native_unavailable">Aucune application d’appareil photo disponible.</string>
+    <string name="camera_capture_failed">La photo n’a pas pu être prise.</string>
 
     <string name="photo_enhance">Améliorer la photo</string>
     <string name="photo_enhance_processing">Préparation de la comparaison…</string>

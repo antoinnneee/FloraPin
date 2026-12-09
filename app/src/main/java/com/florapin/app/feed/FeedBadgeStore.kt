@@ -1,6 +1,7 @@
 package com.florapin.app.feed
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 import com.florapin.app.util.SeenIdsStore
 
 /**
@@ -16,7 +17,7 @@ class FeedBadgeStore(context: Context) :
     SeenIdsStore(context, PREFS, KEY) {
 
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getSharedPreferences(AccountStorage.current(context).name(PREFS), Context.MODE_PRIVATE)
 
     /**
      * Horodatage ISO-8601 de la dernière ouverture de l'onglet, ou null si l'onglet

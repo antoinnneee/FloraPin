@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.florapin.app",
+      "sha256_cert_fingerprints": [
+        "8A:EE:E5:00:F9:B1:CF:33:8A:D8:FE:3B:D3:59:36:8F:44:AB:1F:52:99:65:8B:07:A8:6B:70:BE:D4:C7:49:35"
+      ]
+    }
+  }
+]

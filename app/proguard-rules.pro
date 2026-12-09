@@ -1,6 +1,6 @@
 # Règles ProGuard/R8 du projet FloraPin (NODE-119).
 # Minification + shrinking activés en release : on conserve ce que les
-# bibliothèques à réflexion (Retrofit, Moshi, Room, MapLibre, Firebase)
+# bibliothèques à réflexion (Retrofit, Moshi, Room, MapLibre)
 # et nos DTO sérialisés exigent.
 
 # --- Attributs génériques nécessaires à la réflexion / aux génériques ---
@@ -47,14 +47,10 @@
 -keep interface org.maplibre.android.** { *; }
 -dontwarn org.maplibre.android.**
 
-# --- Firebase Cloud Messaging ---
--keep class com.google.firebase.** { *; }
--dontwarn com.google.firebase.**
-
-# --- Crashlytics (NODE-148) ---
+# --- Désobfuscation des crashs (Play Console & diagnostic opt-in) ---
 # Conserver fichier source + numéros de ligne pour désobfusquer les crashs.
-# Le mapping R8 est uploadé par le plugin ; ces attributs rendent les
-# stacktraces lisibles dans la console Firebase.
+# Le mapping R8 est publié dans Play Console ; ces attributs gardent les
+# stacktraces lisibles (également dans les rapports envoyés volontairement).
 -keepattributes SourceFile, LineNumberTable
 # Ne pas renommer les exceptions custom (lisibilité des rapports).
 -keep public class * extends java.lang.Exception

@@ -2,12 +2,18 @@
   "name": "florapin-landing",
   "type": "module",
   "version": "0.1.0",
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview"
   },
   "dependencies": {
-    "astro": "^4.16.18"
+    "@fontsource-variable/lora": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/karla": "^5.3.1",
+    "astro": "^7.4.14"
   }
 }

@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Res,
   UseGuards,
@@ -15,6 +16,8 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { AppVersionService } from '../app-version/app-version.service';
+import { UpdateAppReleaseDto } from '../app-version/dto/update-app-release.dto';
 import { AuthService } from '../auth/auth.service';
 import { AdminGuard } from './admin.guard';
 import { AdminService } from './admin.service';
@@ -23,11 +26,13 @@ import { ManualPasswordResetDto } from './dto/manual-password-reset.dto';
 import { ResolveReportDto } from './dto/resolve-report.dto';
 
 @ApiExcludeController()
+@Throttle({ default: { limit: 30, ttl: 60_000 } })
 @Controller('admin')
 export class AdminController {
   constructor(
     private readonly admin: AdminService,
     private readonly auth: AuthService,
+    private readonly appVersion: AppVersionService,
   ) {}
 
   /** Coquille sans données sensibles ; les appels JSON sont protégés par AdminGuard. */
@@ -94,5 +99,25 @@ export class AdminController {
     @Query('pageSize', new DefaultValuePipe(12), ParseIntPipe) pageSize: number,
   ) {
     return this.admin.clientLogs(page, pageSize);
+  }
+
+  @Get('app-version/:platform')
+  @UseGuards(AdminGuard)
+  @Header('Cache-Control', 'no-store')
+  getAppVersion(@Param('platform') platform: string) {
+    return this.appVersion.getRelease(this.appVersion.parsePlatform(platform));
+  }
+
+  @Put('app-version/:platform')
+  @UseGuards(AdminGuard)
+  @Header('Cache-Control', 'no-store')
+  updateAppVersion(
+    @Param('platform') platform: string,
+    @Body() dto: UpdateAppReleaseDto,
+  ) {
+    return this.appVersion.upsertRelease(
+      this.appVersion.parsePlatform(platform),
+      dto,
+    );
   }
 }

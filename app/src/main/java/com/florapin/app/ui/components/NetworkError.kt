@@ -110,7 +110,7 @@ fun networkErrorInfo(
         }
     }
     else -> NetworkErrorInfo(
-        error.message ?: "Erreur réseau. Réessayez.",
+        "Une erreur inattendue est survenue. Réessayez.",
         NetworkErrorKind.UNKNOWN,
     )
 }

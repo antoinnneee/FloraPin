@@ -90,9 +90,10 @@ npm run start:dev
 ```bash
 cd deploy
 cp .env.example .env       # remplir DATABASE_*, JWT_*, MINIO_*, DOMAIN
-docker compose up -d       # db + minio + api + caddy (HTTPS)
+docker compose up -d       # db + minio + api + caddy (HTTP local)
 ```
-Adapté à un déploiement type prod (Caddy gère le HTTPS via `DOMAIN`).
+Caddy est joignable sur la boucle locale, au port `HTTP_PORT` (80 par défaut).
+En production, nginx termine le HTTPS sur l’hôte. [Configuration du déploiement](../deploy/DEPLOYMENT.md)
 
 **B.2 — Infra en Docker, API en local** (le plus pratique pour développer) :
 ```bash
@@ -160,9 +161,8 @@ pour rollback), ce qui a fait chuter le total de 45 à ~25 vulnérabilités. Le
 reste nécessite des upgrades majeurs en amont (Nest/Express) — à faire de façon
 **contrôlée** (brancher, bumper, `npm test` + `npm run build`), pas via `--force`.
 
-> Note : `app/google-services.json` (config Firebase) et `backend/.env`
-> (dont les secrets `FCM_*`) sont **gitignorés**. La CI génère un
-> `google-services.json` placeholder pour pouvoir compiler.
+> Note : `backend/.env` (dont les secrets éventuels) est **gitignoré**. L'app
+> Android n'utilise plus Firebase ni `google-services.json` pour compiler.
 
 ## ⚠️ Points d'attention
 

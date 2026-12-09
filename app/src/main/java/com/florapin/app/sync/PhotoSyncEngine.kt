@@ -1,13 +1,14 @@
 package com.florapin.app.sync
 
-import com.florapin.app.data.PhotoRepository
 import com.florapin.app.capture.PhotoStorage
+import com.florapin.app.data.PhotoRepository
 import com.florapin.app.data.SyncState
 import com.florapin.app.data.applyTo
 import com.florapin.app.data.toEntity
 import com.florapin.app.network.api.PhotosApi
 import com.florapin.app.network.dto.PhotoDto
 import java.io.File
+import java.io.FileNotFoundException
 import retrofit2.HttpException
 
 /**
@@ -52,16 +53,20 @@ class PhotoSyncEngine(
                         // l'upload échoue (évite une re-création en doublon).
                         photos.markSynced(photo.id, res.photo.id)
                         if (photo.imagePath.isNotEmpty()) {
-                            val uploaded = runCatching {
+                            val uploadResult = runCatching {
                                 uploadPhotoImage(
                                     flowerServerId,
                                     res.photo.id,
                                     File(photo.imagePath),
                                 )
-                            }.isSuccess
-                            // Échec après markSynced : marqué pour être retenté
-                            // au prochain sync au lieu d'être perdu (I9).
-                            if (!uploaded) photos.setImagePendingUpload(photo.id, true)
+                            }
+                            val error = uploadResult.exceptionOrNull()
+                            // Échec transitoire après markSynced : marqué pour
+                            // retenter au prochain sync ; si le fichier local
+                            // n'existe plus, inutile de le garder en attente.
+                            if (error != null && !isPermanentMissingImageError(error)) {
+                                photos.setImagePendingUpload(photo.id, true)
+                            }
                         }
                     }
                     photo.serverId != null && photo.deletedAt != null -> {
@@ -95,12 +100,20 @@ class PhotoSyncEngine(
                 photos.setImagePendingUpload(photo.id, false)
                 continue
             }
-            runCatching {
+            val result = runCatching {
                 uploadPhotoImage(flowerServerId, photoServerId, File(photo.imagePath))
+            }
+            val error = result.exceptionOrNull()
+            if (error == null || isPermanentMissingImageError(error)) {
                 photos.setImagePendingUpload(photo.id, false)
             }
         }
     }
+
+    private fun isPermanentMissingImageError(error: Throwable): Boolean =
+        error is MissingLocalImageException ||
+            error is FileNotFoundException ||
+            (error is HttpException && error.code() == 404)
 
     /**
      * Purge locale des photos d'une fleur supprimée (lignes ET fichiers), une

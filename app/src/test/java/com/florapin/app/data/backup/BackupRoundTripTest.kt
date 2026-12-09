@@ -243,4 +243,62 @@ class BackupRoundTripTest {
         assertEquals(1, da.refs.size)
         assertNotNull(flower.serverId)
     }
+
+    @Test
+    fun exportThenImport_preservesWebpThumbnails_andAvoidsSoftDeletedDuplicates() = runBlocking {
+        val srcImages = tmp.newFolder("src_thumbs")
+        val flowerDao = FakeFlowerDao()
+        val albumDao = FakeAlbumDao()
+        val photoDao = FakePhotoDao()
+
+        val webpFile = File(srcImages, "FLORA_1.webp").apply { writeText("webp-full") }
+        val thumbFile = File(srcImages, "FLORA_1.thumb.webp").apply { writeText("webp-thumb") }
+        assertTrue(thumbFile.exists())
+
+        flowerDao.insert(
+            FlowerEntity(
+                imagePath = webpFile.absolutePath,
+                createdAt = 2_000L,
+                serverId = "srv-webp-1",
+                syncState = SyncState.SYNCED.name,
+                updatedAt = 2_000L,
+            ),
+        )
+
+        val bytes = ByteArrayOutputStream()
+        val exporter = BackupExporter(
+            FlowerRepository(flowerDao),
+            AlbumRepository(albumDao),
+            PhotoRepository(photoDao),
+            now = { 42L },
+        )
+        exporter.export(bytes)
+
+        val df = FakeFlowerDao()
+        val da = FakeAlbumDao()
+        val dp = FakePhotoDao()
+        val photosDir = tmp.newFolder("photos_thumbs")
+        val importer = BackupImporter(
+            FlowerRepository(df),
+            AlbumRepository(da),
+            PhotoRepository(dp),
+            photosDir = photosDir,
+            tempDir = tmp.newFolder("tmp_thumbs"),
+        )
+
+        val r1 = importer.import(ByteArrayInputStream(bytes.toByteArray()))
+        assertEquals(1, r1.flowersAdded)
+        val restored = df.store.values.single()
+        val restoredThumb = File(photosDir, "FLORA_1.thumb.webp")
+        assertTrue("miniature .thumb.webp restaurée", restoredThumb.exists())
+        assertEquals("webp-thumb", restoredThumb.readText())
+        assertEquals("webp-full", File(restored.imagePath).readText())
+
+        // Simule une fleur soft-deleted déjà présente avec le même serverId :
+        // un nouvel import ne doit pas créer de doublon ni échouer.
+        df.store[restored.id] = restored.copy(deletedAt = 3_000L)
+        val r2 = importer.import(ByteArrayInputStream(bytes.toByteArray()))
+        assertEquals(0, r2.flowersAdded)
+        assertEquals(1, r2.flowersSkipped)
+    }
 }

@@ -986,4 +986,60 @@ class SyncEngineTest {
         com.florapin.app.crypto.MediaKeyRegistry.clear()
         assertNotNull(localId)
     }
+
+    @Test
+    fun retryPendingImageUploads_clearsFlagWhenLocalFileIsMissing() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val id = dao.insert(
+            FlowerEntity(
+                imagePath = "/disparu/photo.webp",
+                createdAt = 100L,
+                serverId = "srv-missing",
+                syncState = SyncState.SYNCED.name,
+                imagePendingUpload = true,
+            ),
+        )
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ ->
+                throw MissingLocalImageException("absent sur disque")
+            },
+            lastSyncStore = FakeLastSync(),
+        )
+
+        engine.push()
+
+        assertEquals(false, dao.store[id]!!.imagePendingUpload)
+    }
+
+    @Test
+    fun retryPendingImageUploads_keepsFlagOnTransientNetworkError() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val id = dao.insert(
+            FlowerEntity(
+                imagePath = "/local/photo.webp",
+                createdAt = 100L,
+                serverId = "srv-net",
+                syncState = SyncState.SYNCED.name,
+                imagePendingUpload = true,
+            ),
+        )
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ ->
+                throw java.io.IOException("reseau coupe")
+            },
+            lastSyncStore = FakeLastSync(),
+        )
+
+        engine.push()
+
+        assertEquals(true, dao.store[id]!!.imagePendingUpload)
+    }
 }

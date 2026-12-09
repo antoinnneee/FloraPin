@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { CryptoService } from '../crypto/crypto.service';
 import { Flower } from '../flowers/flower.entity';
+import { Friendship } from '../friendships/friendship.entity';
 import { DeviceTokensService } from '../push/device-tokens.service';
 import { PushSender } from '../push/push.sender';
 import { StorageService } from '../storage/storage.service';
@@ -23,6 +24,9 @@ export class NotificationsService {
     private readonly users: UsersService,
     private readonly storage: StorageService,
     @Optional() private readonly crypto?: CryptoService,
+    @Optional()
+    @InjectRepository(Friendship)
+    private readonly friendships?: Repository<Friendship>,
   ) {}
 
   async create(
@@ -118,6 +122,9 @@ export class NotificationsService {
       take: 100,
     });
 
+    const acceptedFriends = await this.acceptedFriendIdSet(userId);
+    const flowerCache = new Map<string, Flower | null>();
+
     return Promise.all(
       notifications.map(async (notification) => {
         if (notification.type !== 'identification_requested') {
@@ -128,8 +135,25 @@ export class NotificationsService {
           return notification;
         }
         try {
-          const flower = await this.flowers.findOne({ where: { id: flowerId } });
+          let flower = flowerCache.get(flowerId);
+          if (flower === undefined) {
+            flower = await this.flowers.findOne({ where: { id: flowerId } });
+            flowerCache.set(flowerId, flower);
+          }
           if (!flower?.thumbnailKey) {
+            return notification;
+          }
+          // Ne jamais re-présigner la miniature d'une fleur qui n'est plus
+          // demandée à l'identification ou dont l'auteur n'est plus ami.
+          if (flower.needsIdentification === false) {
+            return notification;
+          }
+          if (
+            acceptedFriends !== null &&
+            flower.ownerId &&
+            flower.ownerId !== userId &&
+            !acceptedFriends.has(flower.ownerId)
+          ) {
             return notification;
           }
           const isE2ee = (flower.encryptionVersion ?? 0) === 1;
@@ -156,6 +180,21 @@ export class NotificationsService {
           return notification;
         }
       }),
+    );
+  }
+
+  private async acceptedFriendIdSet(userId: string): Promise<Set<string> | null> {
+    if (!this.friendships) return null;
+    const relations = await this.friendships.find({
+      where: [
+        { requesterId: userId, status: 'accepted' },
+        { addresseeId: userId, status: 'accepted' },
+      ],
+    });
+    return new Set(
+      relations.map((r) =>
+        r.requesterId === userId ? r.addresseeId : r.requesterId,
+      ),
     );
   }
 

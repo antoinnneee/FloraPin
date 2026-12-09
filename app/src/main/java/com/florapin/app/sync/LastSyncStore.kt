@@ -1,6 +1,7 @@
 package com.florapin.app.sync
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 
 /** Persiste l'horodatage serveur du dernier pull réussi (curseur de sync). */
 interface LastSyncStore {
@@ -13,7 +14,10 @@ interface LastSyncStore {
 
 class PrefsLastSyncStore(context: Context) : LastSyncStore {
     private val prefs =
-        context.applicationContext.getSharedPreferences("florapin_sync", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(
+            AccountStorage.current(context).name("florapin_sync"),
+            Context.MODE_PRIVATE,
+        )
 
     override fun get(): String? = prefs.getString(KEY, null)
 

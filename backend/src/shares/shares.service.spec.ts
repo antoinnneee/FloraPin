@@ -430,7 +430,8 @@ describe('SharesService', () => {
       expect(await service.isVisibleTo(OWNER, flower)).toBe(true);
     });
 
-    it('un destinataire de partage ciblé voit la fleur', async () => {
+    it('un destinataire de partage ciblé voit la fleur (et la perd si l’amitié est rompue)', async () => {
+      acceptedFriends = [OWNER, VIEWER];
       const flower = flowerRepo.seed({
         ownerId: OWNER,
         imageKey: 'v2',
@@ -442,6 +443,10 @@ describe('SharesService', () => {
         flowerId: flower.id,
       });
       expect(await service.isVisibleTo(VIEWER, flower)).toBe(true);
+
+      // Si l'amitié est rompue, isVisibleTo renvoie false (E1).
+      acceptedFriends = [];
+      expect(await service.isVisibleTo(VIEWER, flower)).toBe(false);
     });
 
     it('un ami voit une fleur diffusée au réseau (visibility=friends)', async () => {

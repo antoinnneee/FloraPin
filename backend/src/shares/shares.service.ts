@@ -204,8 +204,9 @@ export class SharesService {
     viewerId: string,
     cursor?: FeedCursor,
     limit?: number,
+    ownerId?: string,
   ): Promise<FlowerResponse[]> {
-    const shares = await this.sharesVisibleTo(viewerId);
+    const shares = await this.sharesVisibleTo(viewerId, ownerId);
 
     const flowerById = new Map<string, Flower>();
     const includeGpsById = new Map<string, boolean>();
@@ -243,13 +244,17 @@ export class SharesService {
     viewerId: string,
     cursor?: FeedCursor,
     limit?: number,
+    ownerId?: string,
   ): Promise<FlowerResponse[]> {
     const friendIds = await this.friendships.acceptedFriendIds(viewerId);
-    if (friendIds.length === 0) return [];
+    const scopedOwnerIds = ownerId
+      ? friendIds.filter((id) => id === ownerId)
+      : friendIds;
+    if (scopedOwnerIds.length === 0) return [];
 
     const flowers = await this.flowers.find({
       where: keysetWhere(
-        { ownerId: In(friendIds), visibility: 'friends' },
+        { ownerId: In(scopedOwnerIds), visibility: 'friends' },
         cursor,
       ),
       order: { createdAt: 'DESC', id: 'DESC' },
@@ -262,29 +267,67 @@ export class SharesService {
     if (flower.ownerId === viewerId) {
       return true;
     }
+    const friendIds = await this.friendships.acceptedFriendIds(viewerId);
+    if (!friendIds.includes(flower.ownerId)) {
+      return false;
+    }
     if (flower.visibility === 'friends') {
-      const friendIds = await this.friendships.acceptedFriendIds(viewerId);
-      if (friendIds.includes(flower.ownerId)) {
+      return true;
+    }
+    const shares = await this.sharesVisibleTo(viewerId, flower.ownerId);
+    for (const share of shares) {
+      if (share.scope === 'all') {
         return true;
       }
-    }
-    const shares = await this.sharesVisibleTo(viewerId);
-    for (const share of shares) {
-      const flowers = await this.resolveFlowers(share);
-      if (flowers.some((f) => f.id === flower.id)) {
+      if (share.scope === 'flower' && share.flowerId === flower.id) {
+        return true;
+      }
+      if (
+        share.scope === 'album' &&
+        share.albumId &&
+        (await this.albumContainsFlower(share.albumId, flower.id))
+      ) {
         return true;
       }
     }
     return false;
   }
 
-  private async sharesVisibleTo(viewerId: string): Promise<Share[]> {
+  private async albumContainsFlower(
+    albumId: string,
+    flowerId: string,
+  ): Promise<boolean> {
+    if (typeof this.albums.createQueryBuilder === 'function') {
+      const match = await this.albums
+        .createQueryBuilder('album')
+        .innerJoin('album.flowers', 'flower', 'flower.id = :flowerId', {
+          flowerId,
+        })
+        .where('album.id = :albumId', { albumId })
+        .select('album.id')
+        .getOne();
+      return match !== null;
+    }
+    const album = await this.albums.findOne({
+      where: { id: albumId },
+      relations: { flowers: true },
+    });
+    return album?.flowers?.some((f) => f.id === flowerId) ?? false;
+  }
+
+  private async sharesVisibleTo(
+    viewerId: string,
+    ownerId?: string,
+  ): Promise<Share[]> {
     const friendIds = await this.friendships.acceptedFriendIds(viewerId);
-    if (friendIds.length === 0) return [];
+    const scopedOwnerIds = ownerId
+      ? friendIds.filter((id) => id === ownerId)
+      : friendIds;
+    if (scopedOwnerIds.length === 0) return [];
     return this.shares.find({
       where: [
-        { sharedWith: viewerId, ownerId: In(friendIds) },
-        { ownerId: In(friendIds), audience: 'all_friends' },
+        { sharedWith: viewerId, ownerId: In(scopedOwnerIds) },
+        { ownerId: In(scopedOwnerIds), audience: 'all_friends' },
       ],
     });
   }

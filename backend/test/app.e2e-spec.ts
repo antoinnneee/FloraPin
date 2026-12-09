@@ -10,6 +10,7 @@ import {
   Wait,
 } from 'testcontainers';
 import { AppModule } from '../src/app.module';
+import { StorageService } from '../src/storage/storage.service';
 
 /**
  * Tests e2e contre une vraie infra (Postgres/PostGIS + MinIO via Testcontainers).
@@ -239,7 +240,14 @@ describe('FloraPin API (e2e)', () => {
       })
       .expect(201);
     expect(create.body.flower.id).toBeDefined();
-    expect(create.body.upload.url).toContain('http');
+    const uploadUrl = create.body.upload.url as string;
+    const photo = 'photo de test';
+    const upload = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: photo,
+    });
+    expect(upload.status).toBe(200);
 
     const flowerId = create.body.flower.id as string;
 
@@ -253,7 +261,24 @@ describe('FloraPin API (e2e)', () => {
       .get(`/api/v1/flowers/${flowerId}/image-url`)
       .set('Authorization', `Bearer ${access}`)
       .expect(200);
-    expect(imageUrl.body.imageUrl).toContain('http');
+    const download = await fetch(imageUrl.body.imageUrl as string);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe(photo);
+  });
+
+  it('stockage : écrit, lit, liste et supprime un objet dans MinIO', async () => {
+    const storage = app.get(StorageService);
+    const key = 'tests/stockage/objet.txt';
+    const body = Buffer.from('objet de test');
+
+    await storage.putObject(key, body, 'text/plain');
+    expect(await storage.getObject(key)).toEqual(body);
+    expect(await storage.list('tests/')).toEqual([
+      { key, lastModified: expect.any(Date) },
+    ]);
+
+    await storage.delete(key);
+    expect(await storage.list('tests/')).toEqual([]);
   });
 
   it('sync : pull renvoie les fleurs de l’utilisateur', async () => {

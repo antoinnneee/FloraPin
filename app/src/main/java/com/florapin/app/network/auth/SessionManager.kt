@@ -1,5 +1,6 @@
 package com.florapin.app.network.auth
 
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.crypto.VaultOutcome
 import com.florapin.app.crypto.VaultSessionHelper
 import com.florapin.app.network.api.AuthApi
@@ -18,8 +19,13 @@ import com.florapin.app.network.dto.VaultDto
 import com.florapin.app.network.dto.VerifyEmailRequest
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -31,6 +37,7 @@ class SessionManager(
     private val tokenStore: TokenStore,
     private val localData: SessionDataCleaner? = null,
     private val cryptoApi: CryptoApi? = null,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
 ) {
     fun isLoggedIn(): Boolean = tokenStore.refreshToken() != null
 
@@ -40,33 +47,47 @@ class SessionManager(
 
     suspend fun loginWithVault(email: String, password: String): Pair<UserDto, VaultOutcome?> = storageLock.withLock {
         val (user, isOnline) = loginInternal(email, password)
-        if (!isOnline) {
-            val kp = tokenStore.identityKeyPair()
-            return@withLock user to kp?.let { VaultOutcome.Unlocked(it) }
-        }
+        if (!isOnline) return@withLock user to localVault()
         val api = cryptoApi ?: return@withLock user to null
-        val outcome = VaultSessionHelper.ensureVaultOnLogin(api, tokenStore, password)
-        user to outcome
+        try {
+            user to VaultSessionHelper.ensureVaultOnLogin(api, tokenStore, password)
+        } catch (error: Exception) {
+            if (!error.isServiceUnavailable()) throw error
+            loginOffline(email, password, error) to localVault()
+        }
     }
 
     private suspend fun loginInternal(email: String, password: String): Pair<UserDto, Boolean> {
-        return try {
-            val res = authApi.login(LoginRequest(email, password))
-            persistOnlineLogin(email, password, res.user, res.accessToken, res.refreshToken)
-            res.user to true
-        } catch (error: IOException) {
-            val cached = tokenStore.offlineLogin(email, password) ?: throw error
-            val user = UserDto(
-                id = cached.id,
-                email = cached.email,
-                displayName = cached.displayName,
-                createdAt = cached.createdAt,
-                emailVerified = cached.emailVerified,
-                avatarUrl = cached.avatarUrl,
-            )
-            user to false
+        val res = try {
+            authApi.login(LoginRequest(email, password))
+        } catch (error: Exception) {
+            if (!error.isServiceUnavailable()) throw error
+            return loginOffline(email, password, error) to false
         }
+        persistOnlineLogin(email, password, res.user, res.accessToken, res.refreshToken)
+        return res.user to true
     }
+
+    private suspend fun loginOffline(email: String, password: String, error: Exception): UserDto {
+        val cached = withContext(computeDispatcher) {
+            tokenStore.offlineLogin(email, password)
+        } ?: throw error
+        MediaKeyRegistry.clear()
+        tokenStore.startOfflineSession(cached)
+        return UserDto(
+            id = cached.id,
+            email = cached.email,
+            displayName = cached.displayName,
+            createdAt = cached.createdAt,
+            emailVerified = cached.emailVerified,
+            avatarUrl = cached.avatarUrl,
+        )
+    }
+
+    private fun localVault(): VaultOutcome.Unlocked? = tokenStore.identityKeyPair()?.let { VaultOutcome.Unlocked(it) }
+
+    private fun Exception.isServiceUnavailable(): Boolean =
+        this is IOException || (this is HttpException && (code() == 408 || code() in 500..599))
 
     suspend fun register(
         email: String,
@@ -76,10 +97,7 @@ class SessionManager(
 
     private suspend fun registerInternal(email: String, password: String, displayName: String): UserDto {
         val res = authApi.register(RegisterRequest(email, password, displayName))
-        tokenStore.save(res.accessToken, res.refreshToken)
-        tokenStore.saveUserId(res.user.id)
-        tokenStore.saveDisplayName(res.user.displayName)
-        tokenStore.saveOfflineLogin(email, password, res.user.toOfflineProfile())
+        persistOnlineLogin(email, password, res.user, res.accessToken, res.refreshToken)
         return res.user
     }
 
@@ -119,21 +137,35 @@ class SessionManager(
         val refresh = tokenStore.refreshToken()
         try {
             if (refresh != null) authApi.logout(RefreshRequest(refresh))
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
         } finally {
             tokenStore.clear()
+            MediaKeyRegistry.clear()
         }
     }
 
-    suspend fun deleteAccount(password: String): Unit = storageLock.withLock {
+    suspend fun deleteAccount(accountId: String, password: String) = storageLock.withLock {
+        if (accountId.isBlank() || tokenStore.userId() != accountId) throw AccountDeletionIdentityChanged()
+        val serverAccount = try {
+            authApi.me().id
+        } catch (error: HttpException) {
+            if (error.code() == 401) throw AccountDeletionIdentityChanged()
+            throw error
+        }
+        if (serverAccount != accountId || tokenStore.userId() != accountId) throw AccountDeletionIdentityChanged()
+
         val response = authApi.deleteAccount(DeleteAccountRequest(password))
         if (!response.isSuccessful) {
             throw HttpException(response)
         }
-        tokenStore.clear()
-        tokenStore.clearOfflineLogin()
-        tokenStore.clearIdentityKeys()
-        localData?.clearLocalData()
+        withContext(NonCancellable) {
+            tokenStore.clearDeletedAccount(accountId)
+            MediaKeyRegistry.clear()
+            localData?.clearLocalData(accountId)
+            Unit
+        }
     }
 
     suspend fun forgotPassword(email: String) {
@@ -146,15 +178,18 @@ class SessionManager(
         if (!response.isSuccessful) throw HttpException(response)
     }
 
-    suspend fun changePassword(oldPassword: String, newPassword: String): Unit = storageLock.withLock {
+    suspend fun changePassword(oldPassword: String, newPassword: String) = storageLock.withLock {
         val pair = authApi.changePassword(
             ChangePasswordRequest(oldPassword, newPassword),
         )
         tokenStore.save(pair.accessToken, pair.refreshToken)
-        tokenStore.updateOfflinePassword(newPassword)
+        withContext(computeDispatcher) {
+            tokenStore.updateOfflinePassword(newPassword)
+        }
         cryptoApi?.let { api ->
             runCatching { VaultSessionHelper.rewrapPasswordOnChange(api, tokenStore, newPassword) }
         }
+        Unit
     }
 
     suspend fun requestEmailVerification() {
@@ -190,17 +225,19 @@ class SessionManager(
         return authApi.uploadAvatar(part)
     }
 
-    private fun persistOnlineLogin(
+    private suspend fun persistOnlineLogin(
         email: String,
         password: String,
         user: UserDto,
         accessToken: String,
         refreshToken: String,
     ) {
-        tokenStore.save(accessToken, refreshToken)
-        tokenStore.saveUserId(user.id)
-        tokenStore.saveDisplayName(user.displayName)
-        tokenStore.saveOfflineLogin(email, password, user.toOfflineProfile())
+        val profile = user.toOfflineProfile()
+        MediaKeyRegistry.clear()
+        tokenStore.startSession(accessToken, refreshToken, profile)
+        withContext(computeDispatcher) {
+            tokenStore.saveOfflineLogin(email, password, profile)
+        }
     }
 
     private fun UserDto.toOfflineProfile() = OfflineLoginProfile(
@@ -211,7 +248,11 @@ class SessionManager(
         emailVerified = emailVerified,
         avatarUrl = avatarUrl,
     )
+
     companion object {
+        /** La synchronisation garde la même bibliothèque et la même session pour toute sa passe. */
         internal val storageLock = Mutex()
     }
 }
+
+internal class AccountDeletionIdentityChanged : IllegalStateException("Le compte à supprimer n'est plus connecté.")

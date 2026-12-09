@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,9 @@ import com.florapin.app.map.MapLayers
 import com.florapin.app.map.emojiToBitmap
 import com.florapin.app.map.mapTilerStyleUrl
 import com.florapin.app.map.rememberMapViewWithLifecycle
+import com.florapin.app.permission.AppPermission
+import com.florapin.app.permission.PermissionsScreen
+import com.florapin.app.permission.rememberMultiplePermissionsState
 import com.florapin.app.map.setupFlowerClustering
 import com.florapin.app.map.updateFlowerMarkers
 import com.florapin.app.network.dto.SpeciesDto
@@ -253,19 +257,26 @@ fun FlowerDetailPage(
     }
     var showShare by remember { mutableStateOf(false) }
     var showAddToAlbum by remember { mutableStateOf(false) }
-    var showCamera by remember { mutableStateOf(false) }
+    var showCamera by rememberSaveable(flowerId) { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     // Liste des likers ouverte en bottom sheet (tap sur le compteur de cœurs).
     var showLikers by remember { mutableStateOf(false) }
 
     if (showCamera) {
-        CameraScreen(
-            onPhotoSaved = { uri ->
-                uri.path?.let(photosViewModel::addPhoto)
-                showCamera = false
-            },
-            modifier = modifier,
+        val (permissions, requestPermissions) = rememberMultiplePermissionsState(
+            permissions = listOf(AppPermission.CAMERA),
         )
+        if (permissions.allGranted) {
+            CameraScreen(
+                onPhotoSaved = { uri ->
+                    uri.path?.let(photosViewModel::addPhoto)
+                    showCamera = false
+                },
+                modifier = modifier,
+            )
+        } else {
+            PermissionsScreen(state = permissions, onRequest = requestPermissions, modifier = modifier)
+        }
         return
     }
 

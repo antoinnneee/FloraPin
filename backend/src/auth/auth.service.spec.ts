@@ -157,17 +157,22 @@ class FakeRefreshRepo {
   async update(
     criteria: { id?: string; userId?: string; revokedAt: unknown },
     partial: Partial<RefreshToken>,
-  ): Promise<void> {
-    // Révocation par id (logout) ou par userId (reset : déconnexion globale),
+  ): Promise<{ affected: number }> {
+    // Révocation par id (logout/rotation atomique) ou par userId (reset/réutilisation),
     // limitée aux tokens encore actifs (revokedAt null).
+    let affected = 0;
     for (const [key, token] of this.store) {
       const matches =
         token.revokedAt === null &&
         (criteria.id !== undefined
           ? token.id === criteria.id
           : token.userId === criteria.userId);
-      if (matches) this.store.set(key, { ...token, ...partial });
+      if (matches) {
+        this.store.set(key, { ...token, ...partial });
+        affected += 1;
+      }
     }
+    return { affected };
   }
 }
 
@@ -249,13 +254,14 @@ describe('AuthService', () => {
     const rotated = await auth.refresh(reg.refreshToken);
     expect(rotated.refreshToken).not.toBe(reg.refreshToken);
 
+    // Le nouveau jeton fonctionne.
+    const again = await auth.refresh(rotated.refreshToken);
+    expect(again.accessToken).toBeTruthy();
+
     // L'ancien refresh est désormais révoqué.
     await expect(auth.refresh(reg.refreshToken)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
-    // Le nouveau fonctionne.
-    const again = await auth.refresh(rotated.refreshToken);
-    expect(again.accessToken).toBeTruthy();
   });
 
   it('révoque le refresh au logout', async () => {
@@ -418,5 +424,30 @@ describe('AuthService', () => {
     await expect(auth.verifyEmailToken(token)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('refresh : réutiliser un jeton déjà révoqué révoque toutes les sessions actives (E5)', async () => {
+    const reg = await auth.register('reuse@example.com', 'password123', 'Alice');
+    const rotated = await auth.refresh(reg.refreshToken);
+
+    // Rejeu de l'ancien jeton déjà consommé → 401 + révocation de la nouvelle session.
+    await expect(auth.refresh(reg.refreshToken)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    await expect(auth.refresh(rotated.refreshToken)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('refresh : deux appels parallèles avec le même jeton n’en laissent passer qu’un seul (E5)', async () => {
+    const reg = await auth.register('race@example.com', 'password123', 'Alice');
+    const results = await Promise.allSettled([
+      auth.refresh(reg.refreshToken),
+      auth.refresh(reg.refreshToken),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
   });
 });

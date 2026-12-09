@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_pwd_reset_hash ON password_reset_tokens(token_hash);
 
 -- =====================================================================
 -- Tokens de vérification d'email (NODE-117) — opt-in, jamais bloquant.
@@ -130,6 +131,7 @@ CREATE TABLE IF NOT EXISTS email_verification_tokens (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verification_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_email_verif_hash ON email_verification_tokens(token_hash);
 
 -- =====================================================================
 -- Référentiel d'espèces (NODE-124)
@@ -228,6 +230,7 @@ CREATE INDEX IF NOT EXISTS idx_flower_keys_recipient ON flower_keys(recipient_us
 CREATE INDEX IF NOT EXISTS idx_flowers_location ON flowers USING GIST (location);
 -- Listing par propriétaire + sync incrémentale.
 CREATE INDEX IF NOT EXISTS idx_flowers_owner       ON flowers(owner_id);
+CREATE INDEX IF NOT EXISTS idx_flowers_owner_updated ON flowers(owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_flowers_updated_at  ON flowers(updated_at);
 -- Recherche par espèce / étiquette (NODE-26).
 CREATE INDEX IF NOT EXISTS idx_flowers_species     ON flowers(species);
@@ -525,6 +528,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread
     ON notifications(user_id) WHERE read_at IS NULL;
 
@@ -581,6 +585,19 @@ CREATE TABLE IF NOT EXISTS abuse_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_abuse_reports_status ON abuse_reports(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_client_logs_created ON client_logs(created_at DESC);
+
+-- =====================================================================
+-- Version publiée des applications clientes (remplace Google Play In-App Updates)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS app_releases (
+    platform            TEXT PRIMARY KEY CHECK (platform IN ('android', 'desktop')),
+    latest_version_code INTEGER NOT NULL CHECK (latest_version_code > 0),
+    latest_version_name TEXT    NOT NULL,
+    min_version_code    INTEGER NOT NULL DEFAULT 1 CHECK (min_version_code > 0),
+    release_notes       TEXT    NOT NULL DEFAULT '',
+    store_url           TEXT    NOT NULL DEFAULT '',
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- =====================================================================
 -- Notes

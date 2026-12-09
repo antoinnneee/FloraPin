@@ -1,12 +1,19 @@
 # Caddy en HTTP simple (port 80) — le TLS public est assuré par le nginx de
 # l'hôte qui termine HTTPS et proxifie vers ce conteneur.
 #
-# (Sur ce déploiement, le port 80 public est filtré en amont et Let's Encrypt
-#  passe par DNS-01 côté hôte ; Caddy ne fait donc PAS d'auto-HTTPS ici.)
+# Let's Encrypt est géré par nginx et lego sur l'hôte.
 #
 # Même origine pour la vitrine et l'API :
 #   - /api/*  -> API NestJS (préfixe global api/v1, Swagger sur /api/docs)
 #   - reste   -> site statique (landing, build Astro monté dans le conteneur)
+
+{
+	servers {
+		# nginx atteint Caddy via la passerelle du réseau Docker dédié.
+		trusted_proxies static {$NGINX_PROXY_IP}
+		trusted_proxies_strict
+	}
+}
 
 :80 {
 	encode gzip
@@ -14,14 +21,21 @@
 	# API FloraPin (toutes les routes sont sous /api).
 	# API_PORT est injecté depuis l'environnement (défaut 3000).
 	handle /api/* {
-		reverse_proxy api:{$API_PORT:3000}
+		reverse_proxy api:{$API_PORT:3000} {
+			# Express reçoit uniquement l'adresse client résolue par Caddy.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# Objets MinIO (images) : les URLs présignées sont en path-style
 	# /{bucket}/{clé}. On route /{bucket}/* vers MinIO en PRÉSERVANT l'en-tête
 	# Host (Caddy le fait par défaut) — indispensable pour que la signature
 	# SigV4 (calculée sur le host public) reste valide.
+	# Lecture seule depuis Internet (GET/HEAD) : toute écriture passe par l'API
+	# authentifiée et validée (`image-variants` / `me/avatar`).
 	handle /{$MINIO_BUCKET:florapin}/* {
+		@minioWrite not method GET HEAD
+		respond @minioWrite 405
 		reverse_proxy minio:9000
 	}
 

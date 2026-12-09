@@ -357,7 +357,9 @@ export class FriendshipsService {
       user: {
         id: otherId,
         displayName: other?.displayName ?? '',
-        email: other?.email ?? '',
+        // Masquer l'adresse email tant que la relation n'est pas acceptée
+        // (évite toute fuite d'email lors d'une demande par QR code / UUID).
+        email: friendship.status === 'accepted' ? (other?.email ?? '') : '',
         avatarUrl: other ? await this.users.avatarUrl(other) : null,
       },
       createdAt: friendship.createdAt,

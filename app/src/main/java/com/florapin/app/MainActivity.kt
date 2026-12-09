@@ -9,22 +9,28 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import com.florapin.app.navigation.FloraNavHost
+import com.florapin.app.network.NetworkModule
 import com.florapin.app.push.NotificationRouting
+import com.florapin.app.push.NotificationScheduler
 import com.florapin.app.push.NotificationTarget
 import com.florapin.app.ui.theme.FloraPinTheme
+import com.florapin.app.update.AppUpdateChecker
+import com.florapin.app.update.AvailableUpdate
 import com.florapin.app.update.UpdatePrompt
 import com.florapin.app.update.UpdatePromptPreferences
-import com.florapin.app.update.openPlayStore
-import com.google.android.play.core.appupdate.AppUpdateManagerFactory
-import com.google.android.play.core.install.model.UpdateAvailability
+import com.florapin.app.update.openUpdateLink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     // Cible de navigation issue d'un tap sur notification. État observable pour
     // que le NavHost la consomme aussi bien au démarrage à froid (onCreate) que
     // lorsque l'app est déjà ouverte (onNewIntent, activité en singleTop).
     private val notificationTarget = mutableStateOf<NotificationTarget?>(null)
-    private val availableUpdateVersion = mutableStateOf<Int?>(null)
+    private val availableUpdate = mutableStateOf<AvailableUpdate?>(null)
 
     // Déclencheur de capture au volume : non nul uniquement quand l'écran de
     // capture est visible (il s'enregistre/désenregistre lui-même). Tant qu'il
@@ -79,14 +85,15 @@ class MainActivity : ComponentActivity() {
                     notificationTarget = notificationTarget.value,
                     onNotificationTargetHandled = { notificationTarget.value = null },
                 )
-                availableUpdateVersion.value?.let { versionCode ->
+                availableUpdate.value?.let { update ->
                     UpdatePrompt(
+                        update = update,
                         onDismiss = { doNotShowAgain ->
-                            hideUpdatePrompt(versionCode, doNotShowAgain)
+                            hideUpdatePrompt(update.versionCode, doNotShowAgain)
                         },
-                        onOpenPlayStore = { doNotShowAgain ->
-                            hideUpdatePrompt(versionCode, doNotShowAgain)
-                            openPlayStore(this@MainActivity)
+                        onOpenUpdateLink = { doNotShowAgain ->
+                            hideUpdatePrompt(update.versionCode, doNotShowAgain)
+                            openUpdateLink(this@MainActivity, update.storeUrl)
                         },
                     )
                 }
@@ -94,31 +101,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        NotificationScheduler.schedule(this)
+    }
+
     private fun checkForAvailableUpdate() {
-        // Play Core ne peut proposer une mise à jour que pour une installation
-        // appartenant au compte Play Store. En debug, l'appel est sans effet
-        // mais démarre le Play Store en arrière-plan et lui fait émettre de
-        // nombreuses erreurs Logcat sans rapport avec FloraPin.
-        if (!BuildConfig.CHECK_FOR_PLAY_UPDATES) return
+        if (!BuildConfig.CHECK_FOR_APP_UPDATES) return
 
-        val preferences = UpdatePromptPreferences(this)
-
-        AppUpdateManagerFactory.create(this).appUpdateInfo
-            .addOnSuccessListener { updateInfo ->
-                if (updateInfo.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE) {
-                    val versionCode = updateInfo.availableVersionCode()
-                    if (preferences.shouldShow(versionCode)) {
-                        availableUpdateVersion.value = versionCode
-                    }
-                }
+        val dismissedVersionCode = UpdatePromptPreferences(this).dismissedVersionCode()
+        lifecycleScope.launch {
+            val update = withContext(Dispatchers.IO) {
+                AppUpdateChecker.check(
+                    api = NetworkModule.createPublicAppVersionApi(),
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    dismissedVersionCode = dismissedVersionCode,
+                )
             }
+            if (update != null) {
+                availableUpdate.value = update
+            }
+        }
     }
 
     private fun hideUpdatePrompt(versionCode: Int, doNotShowAgain: Boolean) {
         if (doNotShowAgain) {
             UpdatePromptPreferences(this).dismiss(versionCode)
         }
-        availableUpdateVersion.value = null
+        availableUpdate.value = null
     }
 
     override fun onNewIntent(intent: Intent) {

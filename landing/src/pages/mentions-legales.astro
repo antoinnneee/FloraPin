@@ -1,0 +1,219 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Footer from '../components/Footer.astro';
+
+const lastUpdated = '9 décembre 2026';
+const contact = 'contact@florapin.pattounecorp.ovh';
+---
+
+<Layout
+  title="Mentions légales — FloraPin"
+  description="Mentions légales de FloraPin : éditeur, auto-hébergement en France, propriété intellectuelle et crédits des données géographiques (GeoNames, OpenStreetMap, MapTiler)."
+>
+  <main class="page">
+    <div class="container">
+      <a class="back" href="/">← Retour à l'accueil</a>
+      <span class="eyebrow">Informations légales</span>
+      <h1>Mentions légales</h1>
+      <p class="updated">Dernière mise à jour : {lastUpdated}</p>
+
+      <p class="intro">
+        Conformément aux dispositions de la loi n° 2004-575 du 21 juin 2004 pour
+        la confiance dans l'économie numérique (LCEN), vous trouverez ci-dessous
+        les informations relatives à l'éditeur, à l'hébergement et aux crédits
+        du site <strong>florapin.pattounecorp.ovh</strong> et des applications
+        <strong>FloraPin</strong> (Android et compagnon Windows).
+      </p>
+
+      <section>
+        <h2>1. Éditeur et direction de la publication</h2>
+        <ul>
+          <li>
+            <strong>Éditeur :</strong> Antoine Bureau — PattouneCorp
+            (éditeur particulier non professionnel, France).
+          </li>
+          <li>
+            <strong>Directeur de la publication :</strong> Antoine Bureau.
+          </li>
+          <li>
+            <strong>Contact :</strong>
+            <a href={`mailto:${contact}`}>{contact}</a>.
+          </li>
+          <li>
+            <strong>Nature du service :</strong> projet indépendant, gratuit et
+            sans publicité.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>2. Hébergement</h2>
+        <p>
+          Le site vitrine, l'API et les données synchronisées de FloraPin sont
+          <strong>auto-hébergés en France</strong> sur une infrastructure
+          personnelle administrée directement par l'éditeur (Antoine Bureau —
+          PattouneCorp), joignable à l'adresse
+          <a href={`mailto:${contact}`}>{contact}</a>.
+        </p>
+        <p>
+          Le nom de domaine <code>pattounecorp.ovh</code> et sa résolution DNS
+          sont gérés auprès du bureau d'enregistrement <strong>OVH SAS</strong>
+          (2 rue Kellermann, 59100 Roubaix, France). OVH n'héberge aucune donnée
+          applicative ni base de données de FloraPin.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Propriété intellectuelle</h2>
+        <p>
+          L'application FloraPin, le site web, son identité visuelle, ses textes
+          et son code source sont protégés par le droit d'auteur. Sauf mention
+          contraire ou licence libre explicitement associée, toute reproduction
+          ou réutilisation sans autorisation est interdite.
+        </p>
+        <p>
+          Les photographies, notes et observations enregistrées par les
+          utilisateurs demeurent leur entière propriété intellectuelle,
+          conformément aux
+          <a href="/cgu">conditions générales d'utilisation</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Crédits des données géographiques et ressources libres</h2>
+        <ul>
+          <li>
+            <strong>Noms de lieux hors ligne (communes, hameaux, lieux-dits et
+            repères naturels) :</strong> données issues de
+            <a
+              href="https://www.geonames.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >GeoNames</a>, distribuées sous licence
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/deed.fr"
+              target="_blank"
+              rel="noopener noreferrer"
+            >Creative Commons Attribution 4.0 International (CC BY 4.0)</a>,
+            embarquées localement dans l'application.
+          </li>
+          <li>
+            <strong>Cartographie en ligne et fonds hors ligne :</strong> tuiles
+            fournies par <strong>MapTiler AG</strong> (Suisse) à partir des
+            données cartographiques
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+            >© OpenStreetMap contributors</a> (licence ODbL), affichées via le
+            moteur libre <strong>MapLibre GL</strong>.
+          </li>
+          <li>
+            <strong>Contours administratifs (régions / pays) :</strong>
+            découpages géographiques embarqués hors ligne dans l'application à
+            partir de jeux de données ouverts.
+          </li>
+          <li>
+            <strong>Typographies :</strong> polices libres <em>Lora</em>,
+            <em>Inter</em>, <em>Karla</em> et <em>IBM Plex Mono</em> (licence
+            SIL Open Font License 1.1), embarquées et servies localement sans
+            appel à des serveurs tiers.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. Données personnelles et signalement</h2>
+        <p>
+          Les informations relatives à la protection de vos données personnelles
+          et à vos droits RGPD sont détaillées dans notre
+          <a href="/politique-de-confidentialite">politique de confidentialité</a>.
+          La procédure de suppression de compte est décrite sur la page
+          <a href="/suppression-compte">Supprimer mon compte</a>.
+        </p>
+        <p>
+          Pour signaler un contenu manifestement illicite, utilisez le bouton de
+          signalement directement dans l'application ou écrivez à
+          <a href={`mailto:${contact}`}>{contact}</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+  <Footer />
+</Layout>
+
+<style>
+  .page {
+    padding: clamp(64px, 9vw, 112px) 0 clamp(40px, 6vw, 72px);
+    background: var(--tilleul);
+  }
+
+  .back {
+    display: inline-block;
+    color: var(--feuille);
+    font-weight: 700;
+    margin-bottom: 24px;
+  }
+
+  .back:hover { color: var(--rose); }
+
+  h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 4.4vw, 2.9rem);
+    font-weight: 560;
+    color: var(--encre);
+    line-height: 1.16;
+    letter-spacing: -0.01em;
+  }
+
+  .updated {
+    color: var(--texte-doux);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    margin-top: 10px;
+  }
+
+  .intro {
+    margin-top: 26px;
+    font-size: 1.08rem;
+    color: var(--texte);
+    max-width: 720px;
+  }
+
+  section {
+    margin-top: 44px;
+    max-width: 720px;
+  }
+
+  section h2 {
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-weight: 560;
+    color: var(--encre);
+    margin-bottom: 14px;
+  }
+
+  section p {
+    color: var(--texte);
+    margin-bottom: 12px;
+  }
+
+  section ul {
+    padding-left: 24px;
+    color: var(--texte);
+  }
+
+  section li {
+    margin-bottom: 10px;
+  }
+
+  section a {
+    color: var(--feuille);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  section a:hover { color: var(--rose); }
+</style>

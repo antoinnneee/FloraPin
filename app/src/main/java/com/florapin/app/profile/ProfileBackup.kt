@@ -2,10 +2,13 @@ package com.florapin.app.profile
 
 import android.content.Context
 import android.net.Uri
+import com.florapin.app.data.AccountStorage
 import com.florapin.app.data.backup.BackupExporter
 import com.florapin.app.data.backup.BackupExportResult
 import com.florapin.app.data.backup.BackupImportResult
 import com.florapin.app.data.backup.BackupImporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Passerelle sauvegarde locale pour le profil (TÂCHE 1.5) : ouvre le flux du
@@ -31,29 +34,28 @@ interface ProfileBackup {
         }
 
         /** Câble la passerelle sur le contentResolver et les composants ZIP. */
-        fun from(context: Context): ProfileBackup {
-            val app = context.applicationContext
-            return AndroidProfileBackup(
-                context = app,
-                exporter = BackupExporter.from(app),
-                importer = BackupImporter.from(app),
-            )
-        }
+        fun from(context: Context): ProfileBackup = from(context, AccountStorage.current(context))
+
+        internal fun from(context: Context, storage: AccountStorage): ProfileBackup =
+            AndroidProfileBackup(context.applicationContext, storage)
     }
 }
 
 /** Implémentation Android : ouvre les flux du document via le contentResolver. */
 private class AndroidProfileBackup(
     private val context: Context,
-    private val exporter: BackupExporter,
-    private val importer: BackupImporter,
+    private val storage: AccountStorage,
 ) : ProfileBackup {
 
-    override suspend fun export(destination: Uri): BackupExportResult =
+    override suspend fun export(destination: Uri): BackupExportResult = withContext(Dispatchers.IO) {
+        val exporter = BackupExporter.from(context, storage)
         context.contentResolver.openOutputStream(destination)?.use { exporter.export(it) }
             ?: error("Flux de sortie indisponible")
+    }
 
-    override suspend fun import(source: Uri): BackupImportResult =
+    override suspend fun import(source: Uri): BackupImportResult = withContext(Dispatchers.IO) {
+        val importer = BackupImporter.from(context, storage)
         context.contentResolver.openInputStream(source)?.use { importer.import(it) }
             ?: error("Flux d'entrée indisponible")
+    }
 }

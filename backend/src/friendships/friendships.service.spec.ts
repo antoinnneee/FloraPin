@@ -241,4 +241,15 @@ describe('FriendshipsService', () => {
     await service.unblock(ALICE, BOB);
     expect(await service.isBlockedBetween(ALICE, BOB)).toBe(false);
     expect(await service.listBlocked(ALICE)).toEqual([]);
-  });});
+  });
+
+  it('requestById : masque l’email tant que la demande est pending et le révèle après acceptation', async () => {
+    const pending = await service.requestById(ALICE, BOB);
+    expect(pending.status).toBe('pending');
+    expect(pending.user.email).toBe('');
+
+    const accepted = await service.accept(BOB, pending.id);
+    expect(accepted.status).toBe('accepted');
+    expect(accepted.user.email).toBe(`${ALICE}@test`);
+  });
+});

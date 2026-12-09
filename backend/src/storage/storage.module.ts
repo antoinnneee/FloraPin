@@ -1,7 +1,9 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Client } from 'minio';
+import { isIPv6 } from 'node:net';
 import { MinioStorageService } from './minio-storage.service';
+import { S3ObjectStorageClient } from './s3-object-storage.client';
 import { StorageService } from './storage.service';
 import { StubStorageService } from './stub-storage.service';
 
@@ -27,18 +29,32 @@ import { StubStorageService } from './stub-storage.service';
           return new StubStorageService();
         }
 
-        const accessKey = config.getOrThrow<string>('MINIO_ACCESS_KEY');
-        const secretKey = config.getOrThrow<string>('MINIO_SECRET_KEY');
+        const credentials = {
+          accessKeyId: config.getOrThrow<string>('MINIO_ACCESS_KEY'),
+          secretAccessKey: config.getOrThrow<string>('MINIO_SECRET_KEY'),
+        };
         const region = config.get<string>('MINIO_REGION', 'us-east-1');
 
-        const client = new Client({
-          endPoint: endpoint,
-          port: Number(config.get<string>('MINIO_PORT', '9000')),
-          useSSL: config.get<string>('MINIO_USE_SSL', 'false') === 'true',
-          accessKey,
-          secretKey,
-          region,
-        });
+        const createClient = (host: string, port: string, tls: boolean) => {
+          const authority = isIPv6(host) ? `[${host}]` : host;
+          const baseUrl = new URL(`${tls ? 'https' : 'http'}://${authority}:${port}`);
+          return new S3ObjectStorageClient(
+            new S3Client({
+              endpoint: baseUrl.href,
+              credentials,
+              region,
+              forcePathStyle: true,
+              // Les PUT présignés restent utilisables par les anciens clients.
+              requestChecksumCalculation: 'WHEN_REQUIRED',
+              responseChecksumValidation: 'WHEN_REQUIRED',
+            }),
+          );
+        };
+        const client = createClient(
+          endpoint,
+          config.get<string>('MINIO_PORT', '9000'),
+          config.get<string>('MINIO_USE_SSL', 'false') === 'true',
+        );
 
         // Client de SIGNATURE avec endpoint PUBLIC : les URLs présignées doivent
         // pointer vers un hôte joignable par l'appareil (ex. le domaine public),
@@ -48,19 +64,11 @@ import { StubStorageService } from './stub-storage.service';
         // MinIO en préservant l'en-tête Host (signature SigV4).
         const publicEndpoint = config.get<string>('MINIO_PUBLIC_ENDPOINT');
         const presignClient = publicEndpoint
-          ? new Client({
-              // Number(...) IMPÉRATIF : ConfigService renvoie une chaîne. Avec un
-              // port "443" (string), minio-js teste `port !== 443` (strict) → vrai
-              // → il ajoute `:443` au Host SIGNÉ, alors que le client envoie un
-              // Host sans port → SignatureDoesNotMatch (403).
-              endPoint: publicEndpoint,
-              port: Number(config.get<string>('MINIO_PUBLIC_PORT', '443')),
-              useSSL:
-                config.get<string>('MINIO_PUBLIC_USE_SSL', 'true') === 'true',
-              accessKey,
-              secretKey,
-              region,
-            })
+          ? createClient(
+              publicEndpoint,
+              config.get<string>('MINIO_PUBLIC_PORT', '443'),
+              config.get<string>('MINIO_PUBLIC_USE_SSL', 'true') === 'true',
+            )
           : client;
 
         return new MinioStorageService(

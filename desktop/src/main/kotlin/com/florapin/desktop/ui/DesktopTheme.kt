@@ -74,11 +74,9 @@ import java.io.File
  * Thème du compagnon : palette et formes reprises telles quelles du module
  * Android (fichiers partagés), typographie réadaptée au poste de travail.
  *
- * L'app Android télécharge Lora et Inter via Google Fonts, mécanisme propre à
- * Android. Sur Windows on vise le même contraste — un serif pour les titres,
- * un sans-serif pour le corps — avec les polices déjà installées par le
- * système : Georgia et Segoe UI. Le rendu reste dans l'esprit de la marque
- * tout en paraissant natif, sans embarquer de fichiers de police.
+ * L'app Android embarque Lora et Inter en local dans res/font/. Sur Windows on
+ * vise le même contraste — un serif pour les titres, un sans-serif pour le
+ * corps — avec les polices déjà installées par le système : Georgia et Segoe UI.
  */
 private val DarkColorScheme = darkColorScheme(
     primary = md_dark_primary,

@@ -50,7 +50,8 @@ class SavedFlowerRepository(private val dao: SavedFlowerDao) {
     companion object {
         /** Répertoire privé des miniatures enregistrées (séparé des captures). */
         fun imagesDir(context: Context): File =
-            File(context.applicationContext.filesDir, "saved_flowers").apply { mkdirs() }
+            AccountStorage.current(context).savedPhotosDir(context.applicationContext)
+                .apply { mkdirs() }
 
         fun from(context: Context): SavedFlowerRepository =
             SavedFlowerRepository(FloraDatabase.getInstance(context).savedFlowerDao())

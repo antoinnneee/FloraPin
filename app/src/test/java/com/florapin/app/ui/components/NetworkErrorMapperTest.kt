@@ -69,10 +69,10 @@ class NetworkErrorMapperTest {
     }
 
     @Test
-    fun `exception hors reseau tombe en inconnu mais reste reessayable`() {
+    fun `exception hors reseau tombe en inconnu sans exposer le message technique brut`() {
         val info = networkErrorInfo(IllegalStateException("boom"))
         assertEquals(NetworkErrorKind.UNKNOWN, info.kind)
-        assertEquals("boom", info.message)
+        assertEquals("Une erreur inattendue est survenue. Réessayez.", info.message)
         assertTrue(info.isRetryable)
     }
 

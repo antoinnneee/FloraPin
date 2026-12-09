@@ -100,8 +100,8 @@ export class FriendProfileService {
     targetId: string,
   ): Promise<FlowerResponse[]> {
     const [shared, broadcast] = await Promise.all([
-      this.shares.sharedWithMe(viewerId),
-      this.shares.broadcastWithMe(viewerId),
+      this.shares.sharedWithMe(viewerId, undefined, undefined, targetId),
+      this.shares.broadcastWithMe(viewerId, undefined, undefined, targetId),
     ]);
     const byId = new Map<string, FlowerResponse>();
     for (const f of broadcast) {
@@ -142,7 +142,10 @@ export class FriendProfileService {
     viewerId: string,
     visible: FlowerResponse[],
   ): Promise<string[]> {
-    const myFlowers = await this.flowers.find({ where: { ownerId: viewerId } });
+    const myFlowers = await this.flowers.find({
+      where: { ownerId: viewerId },
+      select: ['species'],
+    });
     const mine = new Set<string>();
     for (const f of myFlowers) {
       const key = normalizeSpecies(f.species);

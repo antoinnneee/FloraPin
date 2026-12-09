@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "QrScanScreen"
@@ -101,19 +103,21 @@ private fun QrCameraPreview(onScanned: (String) -> Unit) {
     DisposableEffect(lifecycleOwner) {
         // Ne déclenche qu'une fois : évite d'empiler N demandes pour un même code.
         val handled = AtomicBoolean(false)
+        val analysisExecutor = Executors.newSingleThreadExecutor()
         val analyzer = QrAnalyzer { payload ->
             if (handled.compareAndSet(false, true)) {
                 ContextCompat.getMainExecutor(context).execute { onScanned(payload) }
             }
         }
         controller.setImageAnalysisAnalyzer(
-            ContextCompat.getMainExecutor(context),
+            analysisExecutor,
             analyzer,
         )
         controller.bindToLifecycle(lifecycleOwner)
         onDispose {
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
+            analysisExecutor.shutdown()
         }
     }
 
@@ -142,7 +146,7 @@ private fun ScanOverlay() {
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(24.dp),
             )
         }

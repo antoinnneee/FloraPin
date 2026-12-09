@@ -342,20 +342,30 @@ abstract class FloraDatabase : RoomDatabase() {
             }
         }
 
-        @Volatile
-        private var instance: FloraDatabase? = null
+        private val databases = mutableMapOf<String, FloraDatabase>()
 
-        /** Instance unique (créée à la demande, thread-safe). */
+        /** Une instance par compte. Les dépôts existants gardent leur propre base. */
         fun getInstance(context: Context): FloraDatabase =
-            instance ?: synchronized(this) {
-                instance ?: build(context).also { instance = it }
-            }
+            getInstance(context, AccountStorage.current(context))
 
-        private fun build(context: Context): FloraDatabase =
+        internal fun getInstance(context: Context, storage: AccountStorage): FloraDatabase {
+            val name = storage.name(DB_NAME)
+            return synchronized(databases) { databases.getOrPut(name) { build(context, name) } }
+        }
+
+        /** Efface toutes les tables du compte, y compris les badges et favoris. */
+        internal fun clearAccountData(context: Context, storage: AccountStorage) {
+            val name = storage.name(DB_NAME)
+            val existing = synchronized(databases) { databases[name] }
+            if (existing == null && !context.getDatabasePath(name).exists()) return
+            (existing ?: getInstance(context, storage)).clearAllTables()
+        }
+
+        private fun build(context: Context, name: String): FloraDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 FloraDatabase::class.java,
-                DB_NAME,
+                name,
             ).addMigrations(
                 MIGRATION_1_2,
                 MIGRATION_2_3,

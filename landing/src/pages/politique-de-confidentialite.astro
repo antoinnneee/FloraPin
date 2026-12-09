@@ -2,110 +2,299 @@
 import Layout from '../layouts/Layout.astro';
 import Footer from '../components/Footer.astro';
 
-const lastUpdated = '24 juillet 2026';
+const lastUpdated = '9 décembre 2026';
 const contact = 'contact@florapin.pattounecorp.ovh';
 ---
 
 <Layout
   title="Politique de confidentialité — FloraPin"
-  description="Comment FloraPin collecte, utilise et protège vos données : photos, localisation et compte. Vous gardez le contrôle et pouvez supprimer votre compte à tout moment."
+  description="Comment FloraPin protège vos données : chiffrement de bout en bout, auto-hébergement en France, zéro traceur publicitaire, vos droits RGPD et la suppression de compte."
 >
-  <main class="policy">
+  <main class="page">
     <div class="container">
       <a class="back" href="/">← Retour à l'accueil</a>
-      <span class="eyebrow">Vie privée</span>
+      <span class="eyebrow">Vie privée · RGPD</span>
       <h1>Politique de confidentialité</h1>
       <p class="updated">Dernière mise à jour : {lastUpdated}</p>
 
       <p class="intro">
-        FloraPin (« l'application ») vous permet de photographier des fleurs, de
-        les géolocaliser et de les partager. Cette page explique quelles données
-        sont collectées, pourquoi, et comment vous en gardez le contrôle.
+        FloraPin est conçu selon un principe <strong>appareil d'abord</strong> et
+        <strong>respectueux de la vie privée</strong> : vous pouvez utiliser
+        l'application entièrement hors ligne sans créer de compte. Lorsque vous
+        activez la synchronisation ou le partage, vos observations sont
+        <strong>chiffrées de bout en bout</strong> et hébergées en France sur
+        notre propre serveur, sans publicité, sans vente de données et sans SDK
+        de suivi Google ou tiers.
       </p>
 
       <section>
-        <h2>Données collectées</h2>
+        <h2>1. Responsable de traitement</h2>
+        <p>
+          Le responsable du traitement des données personnelles collectées via
+          le site <code>florapin.pattounecorp.ovh</code> et les applications
+          FloraPin (Android et compagnon Windows) est :
+        </p>
         <ul>
           <li>
-            <strong>Photos</strong> (caméra ou galerie) : pour cataloguer et
-            identifier vos fleurs. Elles ne sont jamais transmises à des tiers à
-            des fins publicitaires.
+            <strong>Antoine Bureau — PattouneCorp</strong> (éditeur particulier
+            non professionnel, France).
           </li>
           <li>
-            <strong>Localisation GPS</strong> : pour situer vos observations sur
-            la carte. La capture sans position reste possible ; vous choisissez,
-            au moment du partage, d'inclure ou non les coordonnées.
-          </li>
-          <li>
-            <strong>Adresse email et compte</strong> : pour l'authentification,
-            la synchronisation entre vos appareils et le partage entre amis.
-          </li>
-          <li>
-            <strong>Journaux techniques facultatifs</strong> : uniquement lorsque
-            vous touchez « Envoyer les journaux », l'application transmet sa
-            version, le modèle de l'appareil, la version d'Android, l'état de
-            synchronisation et ses avertissements ou erreurs récents. Les jetons
-            de connexion et adresses email présents dans le journal sont masqués
-            avant l'envoi.
+            <strong>Contact vie privée &amp; exercice des droits :</strong>
+            <a href={`mailto:${contact}`}>{contact}</a>.
           </li>
         </ul>
       </section>
 
       <section>
-        <h2>Finalités</h2>
+        <h2>2. Données collectées et mode hors ligne</h2>
+        <p>
+          <strong>Sans compte :</strong> vos photos, notes, espèces et
+          coordonnées GPS restent exclusivement sur votre appareil. La
+          géolocalisation utilise directement la puce GPS/GNSS du téléphone et
+          les noms de lieux (communes, hameaux, lieux-dits, régions) sont
+          résolus <strong>100 % hors ligne</strong> sur l'appareil. Aucune
+          donnée personnelle n'est transmise à nos serveurs ni à Google.
+        </p>
+        <p><strong>Avec un compte FloraPin (facultatif) :</strong></p>
         <ul>
-          <li>Identification des plantes et tenue d'un carnet de collecte personnel.</li>
-          <li>Synchronisation de vos fleurs entre vos appareils.</li>
-          <li>Partage choisi de vos observations avec vos amis.</li>
-          <li>Diagnostic d'un problème lorsque vous demandez de l'assistance.</li>
-          <li>Fonctionnement et sécurité de l'application.</li>
+          <li>
+            <strong>Compte et authentification :</strong> adresse email, nom
+            affiché, avatar facultatif, empreinte sécurisée du mot de passe
+            (bcrypt, jamais stocké en clair), jetons de session (stockés sous
+            forme hachée) et coffre de clés cryptographiques chiffré.
+          </li>
+          <li>
+            <strong>Observations synchronisées (chiffrées de bout en bout) :</strong>
+            photos (au format WebP, sans métadonnées EXIF), notes, espèces,
+            commentaires, propositions d'identification et coordonnées GPS
+            facultatives. Lors du partage, vous choisissez d'inclure ou non la
+            localisation. Les clés de déchiffrement ne sont jamais connues en
+            clair par le serveur.
+          </li>
+          <li>
+            <strong>Interactions sociales :</strong> relations d'amitié,
+            adhésion à des groupes, partages, mentions « J'aime », comptes
+            bloqués et notifications associées.
+          </li>
+          <li>
+            <strong>Modération et signalements :</strong> lorsqu'un utilisateur
+            signale un contenu, le motif, les détails saisis et, le cas échéant,
+            la clé unique divulguée volontairement pour ce seul élément afin de
+            permettre sa vérification par la modération.
+          </li>
+          <li>
+            <strong>Journaux techniques de diagnostic (strictement facultatifs) :</strong>
+            transmis uniquement lorsque vous appuyez volontairement sur
+            <em>« Envoyer les journaux »</em> dans
+            <strong>Profil → Configuration</strong>. Ils contiennent la version
+            de l'application, le modèle de l'appareil, la version d'Android, la
+            langue, l'état de synchronisation, votre message éventuel et les
+            dernières erreurs techniques (les jetons et adresses email y sont
+            masqués avant envoi).
+          </li>
+          <li>
+            <strong>Journaux serveur de sécurité :</strong> adresse IP, date,
+            route HTTP et code de réponse enregistrés par le serveur web afin de
+            prévenir les abus et assurer la sécurité du service.
+          </li>
         </ul>
       </section>
 
       <section>
-        <h2>Base légale</h2>
+        <h2>3. Finalités et bases légales (RGPD, art. 6)</h2>
+        <ul>
+          <li>
+            <strong>Fourniture du service</strong> (création de compte,
+            synchronisation chiffrée entre appareils, partage avec vos amis,
+            sauvegarde/restauration) : <strong>exécution du contrat</strong>
+            (art. 6.1.b — acceptation des <a href="/cgu">CGU</a>).
+          </li>
+          <li>
+            <strong>Autorisations matérielles et diagnostic volontaire</strong>
+            (accès caméra, galerie, localisation GPS, envoi manuel de journaux
+            de diagnostic) : <strong>consentement</strong> (art. 6.1.a),
+            révocable à tout moment dans les réglages d'Android ou en choisissant
+            de ne pas utiliser ces fonctions.
+          </li>
+          <li>
+            <strong>Sécurité, lutte contre les abus et modération</strong>
+            (limitation de débit anti-attaque, journaux techniques serveur,
+            traitement des signalements) : <strong>intérêt légitime</strong>
+            (art. 6.1.f) et, pour les contenus manifestement illicites,
+            <strong>obligation légale</strong> (art. 6.1.c).
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. Hébergement, sous-traitants et transferts hors UE</h2>
         <p>
-          Le traitement repose sur votre <strong>consentement</strong>
-          (RGPD, art. 6.1.a), donné lors de la création de votre compte et de
-          l'octroi des autorisations (caméra, localisation).
+          <strong>Auto-hébergement en France :</strong> le site, l'API, la base
+          de données et le stockage des médias chiffrés sont hébergés en France
+          directement sur l'infrastructure personnelle de l'éditeur. Aucun
+          hébergeur cloud tiers n'accède à vos données.
+        </p>
+        <p>
+          <strong>Absence de SDK tiers de suivi ou publicitaires :</strong>
+          FloraPin n'embarque aucun SDK publicitaire, aucun outil d'analytique
+          et aucun service Google (ni Firebase, ni Google Analytics, ni Google
+          Fonts, ni Google Location Services, ni Android Geocoder, ni Google
+          Play In-App Updates). Les vérifications de mise à jour s'effectuent
+          uniquement auprès du serveur FloraPin, sans transmettre d'identifiant
+          personnel ou d'appareil.
+        </p>
+        <p><strong>Seul prestataire technique externe sollicité en ligne :</strong></p>
+        <ul>
+          <li>
+            <strong>MapTiler AG</strong> (Suisse) : fourniture des tuiles
+            cartographiques (données OpenStreetMap) uniquement lorsque vous
+            affichez la carte en ligne ou téléchargez une zone hors ligne. Ces
+            requêtes techniques transmettent votre adresse IP et la zone
+            géographique affichée à l'écran (aucune donnée de compte ni photo).
+            La Suisse bénéficie d'une <strong>décision d'adéquation de la
+            Commission européenne</strong> (RGPD, art. 45) garantissant un
+            niveau de protection équivalent à celui de l'Union européenne.
+          </li>
+        </ul>
+        <p>
+          <em>Note :</em> le bureau d'enregistrement OVH SAS fournit uniquement
+          le nom de domaine et sa résolution DNS ; il n'héberge ni le serveur ni
+          les données de FloraPin.
         </p>
       </section>
 
       <section>
-        <h2>Partage des données</h2>
+        <h2>5. Durées de conservation</h2>
+        <ul>
+          <li>
+            <strong>Données de compte, fleurs, photos, albums et échanges :</strong>
+            conservées tant que votre compte est actif, et supprimées
+            immédiatement lors de la suppression du compte (ou sous 30 jours
+            maximum pour une demande par email).
+          </li>
+          <li>
+            <strong>Fleurs ou éléments supprimés (corbeille technique / synchronisation) :</strong>
+            les marqueurs de suppression sont conservés le temps nécessaire à la
+            synchronisation de vos autres appareils, et les fichiers média
+            orphelins sont purgés automatiquement.
+          </li>
+          <li>
+            <strong>Jetons de session et de réinitialisation :</strong> les
+            jetons d'accès expirent en 15 minutes, les jetons de rafraîchissement
+            en 30 jours (ou immédiatement à la déconnexion / réinitialisation), et
+            les codes de réinitialisation manuelle en 48 heures au maximum.
+          </li>
+          <li>
+            <strong>Journaux de diagnostic volontaires (<code>client_logs</code>) :</strong>
+            conservés jusqu'à <strong>90 jours</strong> pour le suivi des bugs,
+            ou effacés immédiatement lors de la suppression de votre compte.
+          </li>
+          <li>
+            <strong>Signalements de modération :</strong> la clé de
+            déchiffrement divulguée volontairement pour un signalement est
+            <strong>supprimée immédiatement</strong> dès clôture du
+            signalement. L'historique administratif du signalement est conservé
+            le temps nécessaire au traitement et à la prévention des abus (au
+            maximum 1 an après clôture, ou supprimé avec le compte).
+          </li>
+          <li>
+            <strong>Journaux serveur (reverse-proxy / sécurité) :</strong>
+            conservés au maximum <strong>30 jours</strong> par rotation
+            automatique, à des fins exclusives de sécurité et de diagnostic
+            réseau.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>6. Sécurité des données</h2>
         <p>
-          Vos données ne sont <strong>pas vendues</strong> ni partagées avec des
-          tiers à des fins publicitaires. Seuls les amis avec qui vous décidez de
-          partager une fleur ou une collection y ont accès, selon vos réglages.
+          Les échanges sont protégés par HTTPS (TLS), les mots de passe sont
+          hachés avec bcrypt, et vos observations synchronisées sont chiffrées
+          de bout en bout (AES-256-GCM / ECIES P-256) avec une clé de
+          récupération personnelle générée sur votre appareil. Les métadonnées
+          EXIF des photographies sont retirées avant stockage et partage.
         </p>
       </section>
 
       <section>
-        <h2>Conservation et suppression</h2>
+        <h2>7. Public concerné et mineurs</h2>
         <p>
-          Vos données sont conservées tant que votre compte existe. Vous pouvez
-          <strong>supprimer définitivement votre compte</strong> à tout moment
-          depuis l'application (écran Profil → « Supprimer mon compte »). Cette
-          action efface vos fleurs, photos, partages, journaux techniques et
-          informations de compte de nos serveurs, de façon irréversible.
+          La création d'un compte FloraPin est destinée aux personnes âgées d'au
+          moins <strong>15 ans</strong> (majorité numérique en France, art. 45
+          de la loi Informatique et Libertés), ou utilisant le service avec
+          l'autorisation d'un titulaire de l'autorité parentale. L'utilisation
+          strictement locale hors ligne ne collecte aucune donnée personnelle.
         </p>
       </section>
 
       <section>
-        <h2>Vos droits</h2>
+        <h2>8. Vos droits et réclamation auprès de la CNIL</h2>
         <p>
-          Conformément au RGPD, vous disposez d'un droit d'accès, de
-          rectification et de suppression de vos données. La suppression est
-          réalisable directement dans l'application ; pour les autres demandes,
-          écrivez à <a href={`mailto:${contact}`}>{contact}</a>.
+          Conformément au RGPD (articles 15 à 22), vous disposez des droits
+          suivants sur vos données personnelles :
+        </p>
+        <ul>
+          <li>
+            <strong>Droit d'accès et de rectification :</strong> consulter et
+            modifier votre profil directement dans l'application, ou demander
+            une copie de vos données.
+          </li>
+          <li>
+            <strong>Droit à la portabilité :</strong> exporter l'ensemble de
+            votre herbier local au format ZIP à tout moment depuis
+            <strong>Profil → Configuration → Exporter</strong>.
+          </li>
+          <li>
+            <strong>Droit à l'effacement :</strong> supprimer définitivement
+            votre compte et l'ensemble de vos données serveur depuis
+            <strong>Profil → Configuration → « Supprimer mon compte »</strong>,
+            ou en suivant la procédure décrite sur
+            <a href="/suppression-compte">Supprimer mon compte</a>.
+          </li>
+          <li>
+            <strong>Droit à la limitation, à l'opposition et au retrait du
+            consentement :</strong> révoquer les autorisations d'appareil à tout
+            moment ou vous opposer à un traitement fondé sur l'intérêt légitime.
+          </li>
+        </ul>
+        <p>
+          Pour exercer vos droits, écrivez à
+          <a href={`mailto:${contact}`}>{contact}</a>. Une réponse vous sera
+          apportée sous <strong>30 jours</strong> maximum.
+        </p>
+        <p>
+          Si vous estimez, après nous avoir contactés, que vos droits ne sont
+          pas respectés, vous pouvez introduire une réclamation auprès de la
+          <strong>CNIL</strong> (Commission nationale de l'informatique et des
+          libertés) sur
+          <a
+            href="https://www.cnil.fr/fr/plaintes"
+            target="_blank"
+            rel="noopener noreferrer"
+          >www.cnil.fr</a>.
         </p>
       </section>
 
       <section>
-        <h2>Contact</h2>
+        <h2>9. Cookies et traceurs</h2>
         <p>
-          Pour toute question relative à cette politique ou à vos données :
-          <a href={`mailto:${contact}`}>{contact}</a>.
+          Le site vitrine <code>florapin.pattounecorp.ovh</code> n'utilise
+          <strong>aucun cookie publicitaire, aucun cookie de mesure
+          d'audience et aucun traceur tiers</strong>. Les polices sont servies
+          localement.
+        </p>
+      </section>
+
+      <section>
+        <h2>10. Contact et liens utiles</h2>
+        <p>
+          Pour toute question relative à la protection de vos données :
+          <a href={`mailto:${contact}`}>{contact}</a>. Consulter également nos
+          <a href="/mentions-legales">mentions légales</a>, nos
+          <a href="/cgu">conditions générales d'utilisation</a> et la page
+          <a href="/suppression-compte">Supprimer mon compte</a>.
         </p>
       </section>
     </div>
@@ -114,57 +303,65 @@ const contact = 'contact@florapin.pattounecorp.ovh';
 </Layout>
 
 <style>
-  .policy {
-    padding: clamp(48px, 8vw, 96px) 0 clamp(32px, 6vw, 64px);
-    background: var(--green-50);
+  .page {
+    padding: clamp(64px, 9vw, 112px) 0 clamp(40px, 6vw, 72px);
+    background: var(--tilleul);
   }
 
   .back {
     display: inline-block;
-    color: var(--green-700);
-    font-weight: 600;
+    color: var(--feuille);
+    font-weight: 700;
     margin-bottom: 24px;
   }
 
+  .back:hover { color: var(--rose); }
+
   h1 {
-    font-size: clamp(1.8rem, 4vw, 2.6rem);
-    font-weight: 800;
-    color: var(--green-900);
-    line-height: 1.2;
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 4.4vw, 2.9rem);
+    font-weight: 560;
+    color: var(--encre);
+    line-height: 1.16;
+    letter-spacing: -0.01em;
   }
 
   .updated {
-    color: var(--gray-600);
-    font-size: 0.9rem;
-    margin-top: 8px;
+    color: var(--texte-doux);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    margin-top: 10px;
   }
 
   .intro {
-    margin-top: 24px;
-    font-size: 1.05rem;
-    color: var(--gray-900);
+    margin-top: 26px;
+    font-size: 1.08rem;
+    color: var(--texte);
     max-width: 720px;
   }
 
   section {
-    margin-top: 40px;
+    margin-top: 44px;
     max-width: 720px;
   }
 
   section h2 {
-    font-size: 1.3rem;
-    font-weight: 700;
-    color: var(--green-800);
-    margin-bottom: 12px;
+    font-family: var(--font-display);
+    font-size: 1.4rem;
+    font-weight: 560;
+    color: var(--encre);
+    margin-bottom: 14px;
   }
 
   section p {
-    color: var(--gray-900);
+    color: var(--texte);
+    margin-bottom: 12px;
   }
 
   section ul {
-    padding-left: 22px;
-    color: var(--gray-900);
+    padding-left: 24px;
+    color: var(--texte);
   }
 
   section li {
@@ -172,8 +369,11 @@ const contact = 'contact@florapin.pattounecorp.ovh';
   }
 
   section a {
-    color: var(--green-700);
+    color: var(--feuille);
     font-weight: 600;
     text-decoration: underline;
+    text-underline-offset: 2px;
   }
+
+  section a:hover { color: var(--rose); }
 </style>

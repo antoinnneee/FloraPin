@@ -35,11 +35,11 @@ export class FeedService {
     }
 
     // Tri par date : on pousse curseur + limite jusqu'au SQL (keyset) pour ne
-    // charger qu'une page par source. Tri par cœurs : il faut tout charger pour
-    // classer avant de trancher (comportement historique préservé).
+    // charger qu'une page par source. Tri par cœurs : on borne le nombre de
+    // fleurs chargées par source afin d'éviter un chargement non borné en RAM.
     const paged = sort === 'date';
     const pageCursor = paged ? cursor : undefined;
-    const pageLimit = paged ? effectiveLimit : undefined;
+    const pageLimit = paged ? effectiveLimit : Math.max(effectiveLimit * 4, 200);
 
     const [targeted, broadcast] = await Promise.all([
       this.shares.sharedWithMe(viewerId, pageCursor, pageLimit),
@@ -92,8 +92,11 @@ function isBeforeCursor(flower: FlowerResponse, cursor: FeedCursor): boolean {
   return flower.id < cursor.id;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Décode un curseur `before` (`<ISO8601>_<id>`) en repère (createdAt, id).
+ * Décode un curseur `before` (`<ISO8601>_<uuid>`) en repère (createdAt, id).
  * L'ISO8601 ne contient pas d'underscore : le premier `_` sépare la date de l'id.
  */
 function parseCursor(before: string): FeedCursor {
@@ -101,9 +104,9 @@ function parseCursor(before: string): FeedCursor {
   const iso = idx > 0 ? before.slice(0, idx) : '';
   const id = idx > 0 ? before.slice(idx + 1) : '';
   const createdAt = new Date(iso);
-  if (!id || Number.isNaN(createdAt.getTime())) {
+  if (!UUID_RE.test(id) || Number.isNaN(createdAt.getTime())) {
     throw new BadRequestException(
-      'Curseur `before` invalide (attendu `<ISO8601>_<id>`).',
+      'Curseur `before` invalide (attendu `<ISO8601>_<uuid>`).',
     );
   }
   return { createdAt, id };

@@ -1,25 +1,24 @@
 package com.florapin.app.capture
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Stockage des photos dans le répertoire privé de l'application
- * (`filesDir/photos`). Aucune permission de stockage n'est requise, et les
- * fichiers sont supprimés à la désinstallation — adapté au POC 100% hors-ligne.
+ * Stockage des photos dans l'espace privé du compte sur l'appareil.
+ * Les fichiers restent disponibles hors ligne après reconnexion au même compte.
  */
 object PhotoStorage {
 
-    private const val PHOTOS_DIR = "photos"
     private const val FILE_PREFIX = "FLORA_"
     private const val FILE_EXTENSION = ".jpg"
 
     /** Répertoire des photos, créé si nécessaire. */
     fun photosDir(context: Context): File =
-        File(context.filesDir, PHOTOS_DIR).apply { mkdirs() }
+        AccountStorage.current(context).photosDir(context).apply { mkdirs() }
 
     /** Nouveau fichier cible, nommé d'après l'horodatage de capture. */
     fun newPhotoFile(context: Context): File {
@@ -41,7 +40,7 @@ object PhotoStorage {
         thumbnailFileFor(full).delete()
     }
 
-    /** Supprime toutes les photos stockées (purge au changement de compte). */
+    /** Supprime les photos du compte courant à la suppression de son compte. */
     fun clearAll(context: Context) {
         photosDir(context).listFiles()?.forEach { it.delete() }
     }

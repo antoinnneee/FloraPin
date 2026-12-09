@@ -1,64 +1,69 @@
 package com.florapin.app.geo
 
 import android.content.Context
-import android.location.Geocoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
-/** Resolves GPS coordinates to a human-readable locality for shared flowers. */
+/**
+ * Résout 100 % hors ligne des coordonnées GPS en nom de lieu lisible
+ * (lieu-dit/repère naturel + commune via [OfflinePlaceIndex], avec repli sur
+ * la subdivision administrative via [RegionResolver]).
+ *
+ * N'utilise plus `android.location.Geocoder` : aucune coordonnée GPS ne quitte
+ * l'appareil.
+ */
 object PlaceNameResolver {
-    private data class AreaKey(val latitude: Int, val longitude: Int)
+    private data class AreaKey(val latitude: Int, val longitude: Int, val wideZone: Boolean)
 
     private val cache = ConcurrentHashMap<AreaKey, String>()
-
-    @Volatile
-    private var regionResolver: RegionResolver? = null
 
     suspend fun resolve(context: Context, latitude: Double, longitude: Double): String? =
         withContext(Dispatchers.IO) {
             val key = AreaKey(
                 latitude = (latitude * CACHE_PRECISION).roundToInt(),
                 longitude = (longitude * CACHE_PRECISION).roundToInt(),
+                wideZone = false,
             )
             cache[key]?.let { return@withContext it }
 
-            val locality = reverseGeocode(context, latitude, longitude)
+            val locality = OfflinePlaceIndex.fromAssetsOrNull(context)
+                ?.resolve(latitude, longitude)
                 ?: resolveRegion(context, latitude, longitude)
             locality?.also { cache[key] = it }
         }
 
-    @Suppress("DEPRECATION")
-    private fun reverseGeocode(
+    /**
+     * Suggère un nom de lieu pour une zone de carte hors ligne d'emprise [spanKm].
+     */
+    suspend fun resolveZoneName(
         context: Context,
         latitude: Double,
         longitude: Double,
-    ): String? {
-        if (!Geocoder.isPresent()) return null
-        val address = runCatching {
-            Geocoder(context.applicationContext, Locale.getDefault())
-                .getFromLocation(latitude, longitude, 1)
-                ?.firstOrNull()
-        }.getOrNull() ?: return null
+        spanKm: Double,
+    ): String? = withContext(Dispatchers.IO) {
+        val wide = spanKm >= WIDE_ZONE_SPAN_KM
+        val key = AreaKey(
+            latitude = (latitude * CACHE_PRECISION).roundToInt(),
+            longitude = (longitude * CACHE_PRECISION).roundToInt(),
+            wideZone = wide,
+        )
+        cache[key]?.let { return@withContext it }
 
-        return listOf(
-            address.locality,
-            address.subLocality,
-            address.subAdminArea,
-            address.adminArea,
-        ).firstNotNullOfOrNull { value -> value?.takeIf { it.isNotBlank() } }
+        val locality = OfflinePlaceIndex.fromAssetsOrNull(context)
+            ?.resolveZoneName(latitude, longitude, spanKm)
+            ?: resolveRegion(context, latitude, longitude)
+        locality?.also { cache[key] = it }
     }
 
-    private fun resolveRegion(context: Context, latitude: Double, longitude: Double): String? {
-        val resolver = regionResolver ?: synchronized(this) {
-            regionResolver ?: runCatching {
-                RegionResolver.fromAssets(context.applicationContext)
-            }.getOrNull()?.also { regionResolver = it }
+    private suspend fun resolveRegion(context: Context, latitude: Double, longitude: Double): String? {
+        val resolver = RegionResolver.fromAssetsOrNull(context) ?: return null
+        return withContext(Dispatchers.Default) {
+            resolver.resolve(latitude, longitude)?.name
         }
-        return resolver?.resolve(latitude, longitude)?.name
     }
 
     private const val CACHE_PRECISION = 10_000.0
+    private const val WIDE_ZONE_SPAN_KM = 8.0
 }

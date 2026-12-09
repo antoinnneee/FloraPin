@@ -2,42 +2,31 @@ package com.florapin.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
 import com.florapin.app.R
 
 // Typographie organique FloraPin (NODE-84).
 //
-// Polices via Downloadable Fonts (Google Fonts) — aucun binaire à embarquer :
+// Polices embarquées en local dans res/font/ (zéro requête Google Fonts) :
 //   • Titres (display/headline)  → Lora : serif chaleureux, la même que les
 //     titres de la vitrine (cohérence de marque).
 //   • Corps & libellés (title/body/label) → Inter : lisible à petite taille.
-//
-// Le téléchargement est asynchrone : au tout premier rendu, avant que la
-// police soit en cache, Compose retombe sur la police système. Les certificats
-// du provider sont dans res/values/font_certs.xml.
-
-private val provider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs,
-)
 
 private val DisplayFontFamily = FontFamily(
-    Font(GoogleFont("Lora"), provider, FontWeight.Normal),
-    Font(GoogleFont("Lora"), provider, FontWeight.Medium),
-    Font(GoogleFont("Lora"), provider, FontWeight.SemiBold),
-    Font(GoogleFont("Lora"), provider, FontWeight.Bold),
+    Font(R.font.lora_regular, FontWeight.Normal),
+    Font(R.font.lora_medium, FontWeight.Medium),
+    Font(R.font.lora_semibold, FontWeight.SemiBold),
+    Font(R.font.lora_bold, FontWeight.Bold),
 )
 
 private val BodyFontFamily = FontFamily(
-    Font(GoogleFont("Inter"), provider, FontWeight.Normal),
-    Font(GoogleFont("Inter"), provider, FontWeight.Medium),
-    Font(GoogleFont("Inter"), provider, FontWeight.SemiBold),
-    Font(GoogleFont("Inter"), provider, FontWeight.Bold),
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
 )
 
 // Échelle Material 3 complète : display/headline en Lora (SemiBold pour

@@ -26,8 +26,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
-import coil.annotation.ExperimentalCoilApi
-import coil.imageLoader
+import com.florapin.app.FlorapinApp
 import com.florapin.app.auth.AuthUiState
 import com.florapin.app.auth.AuthViewModel
 import com.florapin.app.auth.RecoveryKeySetupScreen
@@ -53,6 +52,7 @@ import com.florapin.app.friends.FriendsScreen
 import com.florapin.app.gallery.GalleryScreen
 import com.florapin.app.identify.IdentifyScreen
 import com.florapin.app.map.MapScreen
+import com.florapin.app.network.auth.AndroidSessionState
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.notifications.NotificationCenterScreen
 import com.florapin.app.onboarding.OnboardingPrefs
@@ -61,11 +61,12 @@ import com.florapin.app.data.FloraDatabase
 import com.florapin.app.permission.RequestNotificationPermissionOnce
 import com.florapin.app.profile.ProfileScreen
 import com.florapin.app.push.NotificationTarget
-import com.florapin.app.push.PushTokenRegistrar
+import com.florapin.app.push.NotificationScheduler
 import com.florapin.app.sync.SyncPreferences
 import com.florapin.app.sync.SyncScheduler
 import com.florapin.app.ui.transition.FloraSharedScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -123,6 +124,8 @@ private val authRoutes: Set<String> = setOf(
     Routes.VERIFY_EMAIL,
 )
 
+private fun String?.requiresAccount(): Boolean = this != null && (this !in authRoutes || this == Routes.NETWORK_OPTIONS)
+
 /**
  * Graphe de navigation principal avec garde d'authentification : démarre sur
  * Login si l'utilisateur n'est pas connecté, sinon sur la galerie.
@@ -136,30 +139,49 @@ fun FloraNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
-
-    val loggedIn = remember {
-        EncryptedTokenStore(context).refreshToken() != null
-    }
+    val tokenStore = remember(context) { EncryptedTokenStore(context) }
+    val sessionState by tokenStore.sessionState.collectAsStateWithLifecycle()
+    val loggedInAtStart = remember { tokenStore.sessionState.value.hasLocalAccess }
     // L'onboarding s'insère avant le choix Login/Galerie, uniquement à la première
     // installation (drapeau figé à vrai pour les installs existantes, cf.
     // OnboardingPrefs.markSeenForExistingInstall dans FlorapinApp).
     val onboardingDone = remember { OnboardingPrefs(context).isDone() }
     val startDestination = when {
         !onboardingDone -> Routes.ONBOARDING
-        loggedIn -> Routes.GALLERY
+        loggedInAtStart -> Routes.GALLERY
         else -> Routes.LOGIN
     }
 
     val currentRoute by navController.currentBackStackEntryAsState()
     val currentRouteStr = currentRoute?.destination?.route
-    val showBottomBar = currentRouteStr in topLevelRoutes
+    val showBottomBar = sessionState.hasLocalAccess && currentRouteStr in topLevelRoutes
+
+    LaunchedEffect(navController) {
+        val restoredRoute = navController.currentBackStackEntryFlow.first().destination.route
+        if (restoredRoute.requiresAccount() && !tokenStore.sessionState.value.hasLocalAccess) navController.goToLogin()
+    }
+
+    LaunchedEffect(sessionState, currentRouteStr) {
+        if (currentRouteStr.requiresAccount() && tokenStore.sessionState.value == AndroidSessionState.EXPIRED) {
+            navController.goToLogin()
+        }
+    }
+
+    LaunchedEffect(sessionState) {
+        if (tokenStore.sessionState.value == AndroidSessionState.EXPIRED) {
+            SyncScheduler.cancelAll(context)
+            NotificationScheduler.stop(context)
+            (context.applicationContext as? FlorapinApp)?.useCurrentAccountImageCache()
+        }
+    }
 
     // Badge de nouveautés sur l'onglet « Partagées » : recalculé à chaque
     // changement d'onglet (l'ouverture du feed marque ses fleurs vues → 0).
     val feedBadgeViewModel: com.florapin.app.feed.FeedBadgeViewModel = viewModel()
     val feedBadge by feedBadgeViewModel.badge.collectAsStateWithLifecycle()
-    LaunchedEffect(currentRouteStr) {
-        if (loggedIn && currentRouteStr in topLevelRoutes) feedBadgeViewModel.refresh()
+    LaunchedEffect(currentRouteStr, sessionState) {
+        if (currentRouteStr in authRoutes || sessionState != AndroidSessionState.ONLINE) feedBadgeViewModel.reset()
+        else if (currentRouteStr in topLevelRoutes) feedBadgeViewModel.refresh()
     }
 
     // Gestion du retour hardware, en trois temps (hors flux d'auth) :
@@ -172,7 +194,7 @@ fun FloraNavHost(
     // interne (visionneuse plein écran, bottom sheet, étapes de capture) est
     // composé plus bas et garde donc la priorité (LIFO du dispatcher).
     val homeRoute = TopLevelDestination.HOME.route
-    val inMainArea = currentRouteStr != null && currentRouteStr !in authRoutes
+    val inMainArea = sessionState.hasLocalAccess && currentRouteStr != null && currentRouteStr !in authRoutes
     BackHandler(enabled = inMainArea && currentRouteStr != homeRoute) {
         if (currentRouteStr != null && currentRouteStr !in topLevelRoutes) {
             // Écran poussé → page précédente. Si rien à dépiler (arrivée directe
@@ -190,7 +212,7 @@ fun FloraNavHost(
         val target = notificationTarget ?: return@LaunchedEffect
         // Sécurité : hors utilisateur connecté, on ignore (le flux d'auth n'a pas
         // de destination « contenu »). La cible est tout de même consommée.
-        if (loggedIn) {
+        if (tokenStore.sessionState.value == AndroidSessionState.ONLINE) {
             routeFromNotification(navController, context, target, homeRoute)
         }
         onNotificationTargetHandled()
@@ -237,7 +259,7 @@ fun FloraNavHost(
                     // Ne plus ré-afficher l'onboarding, puis rejoindre le flux normal :
                     // galerie si déjà connecté (rare : nouvelle install), sinon Login.
                     OnboardingPrefs(context).setDone()
-                    if (loggedIn) navController.goToGallery() else navController.goToLogin()
+                    if (tokenStore.sessionState.value.hasLocalAccess) navController.goToGallery() else navController.goToLogin()
                 },
             )
         }
@@ -246,10 +268,16 @@ fun FloraNavHost(
             val authViewModel: AuthViewModel =
                 viewModel(factory = AuthViewModel.factory(context))
             val state by authViewModel.state.collectAsStateWithLifecycle()
-            // Après connexion, on passe par l'écran « Options réseau » qui amorce
-            // (ou non) la synchronisation selon le choix de l'utilisateur.
+            val expired = sessionState == AndroidSessionState.EXPIRED
+            LaunchedEffect(expired, state) {
+                if (tokenStore.sessionState.value == AndroidSessionState.EXPIRED) authViewModel.discardExpiredVaultFlow()
+            }
             OnAuthSuccess(state) {
-                navController.goToNetworkOptions()
+                val activeSession = tokenStore.sessionState.value
+                if (!activeSession.hasLocalAccess) return@OnAuthSuccess
+                (context.applicationContext as? FlorapinApp)?.useCurrentAccountImageCache()
+                if (activeSession == AndroidSessionState.OFFLINE) navController.goToGallery()
+                else navController.goToNetworkOptions()
             }
 
             when (val current = state) {
@@ -269,6 +297,7 @@ fun FloraNavHost(
                     onLogin = authViewModel::login,
                     onSwitchToRegister = { navController.navigate(Routes.REGISTER) },
                     onForgotPassword = { navController.navigate(Routes.FORGOT_PASSWORD) },
+                    sessionExpired = expired,
                 )
             }
         }
@@ -341,7 +370,7 @@ fun FloraNavHost(
                 state = state,
                 onVerify = verifyViewModel::verify,
                 onContinue = {
-                    if (loggedIn) navController.goToGallery() else navController.goToLogin()
+                    if (tokenStore.sessionState.value.hasLocalAccess) navController.goToGallery() else navController.goToLogin()
                 },
             )
         }
@@ -350,7 +379,14 @@ fun FloraNavHost(
             val authViewModel: AuthViewModel =
                 viewModel(factory = AuthViewModel.factory(context))
             val state by authViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(sessionState, state) {
+                if (sessionState == AndroidSessionState.EXPIRED && state is AuthUiState.ShowRecoveryCode) {
+                    navController.goToLogin()
+                }
+            }
             OnAuthSuccess(state) {
+                if (!tokenStore.sessionState.value.hasLocalAccess) return@OnAuthSuccess
+                (context.applicationContext as? FlorapinApp)?.useCurrentAccountImageCache()
                 startSync(context)
                 navController.goToGallery()
             }
@@ -487,13 +523,11 @@ fun FloraNavHost(
             ProfileScreen(
                 onOpenFlower = { fid -> navController.navigate(Routes.detail(fid)) },
                 onLogout = {
-                    // Désenregistre le push tant que les jetons sont valides,
-                    // puis déconnecte et vide le cache média déchiffré.
-                    PushTokenRegistrar.unregister(context)
+                    SyncScheduler.cancelAll(context)
                     authViewModel.logout {
-                        SyncScheduler.cancelAll(context)
+                        NotificationScheduler.stop(context)
                         MediaKeyRegistry.clear()
-                        clearImageCache(context)
+                        (context.applicationContext as? FlorapinApp)?.useCurrentAccountImageCache()
                         navController.goToLogin()
                     }
                 },
@@ -501,8 +535,9 @@ fun FloraNavHost(
                     // Le compte (et ses device tokens) est déjà purgé côté serveur :
                     // on annule la sync locale et on retourne à Login.
                     SyncScheduler.cancelAll(context)
+                    NotificationScheduler.stop(context)
                     MediaKeyRegistry.clear()
-                    clearImageCache(context)
+                    (context.applicationContext as? FlorapinApp)?.useCurrentAccountImageCache()
                     navController.goToLogin()
                 },
             )
@@ -640,21 +675,11 @@ private suspend fun routeFromNotification(
     }
 }
 
-/** Vide les caches Coil (mémoire et disque) lors d'une déconnexion. */
-@OptIn(ExperimentalCoilApi::class)
-private fun clearImageCache(context: android.content.Context) {
-    runCatching {
-        val loader = context.imageLoader
-        loader.memoryCache?.clear()
-        loader.diskCache?.clear()
-    }
-}
-
-/** Amorce la synchronisation et enregistre le push après authentification. */
+/** Amorce la synchronisation et la vérification des notifications après authentification. */
 private fun startSync(context: android.content.Context) {
     SyncScheduler.schedulePeriodic(context)
     SyncScheduler.syncNow(context)
-    PushTokenRegistrar.register(context)
+    NotificationScheduler.schedule(context)
 }
 
 /**
@@ -695,4 +720,5 @@ private fun NavHostController.goToLogin() {
         popUpTo(0) { inclusive = true }
         launchSingleTop = true
     }
+    topLevelRoutes.forEach { clearBackStack(it) }
 }

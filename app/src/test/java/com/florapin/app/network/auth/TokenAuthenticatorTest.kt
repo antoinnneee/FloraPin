@@ -1,5 +1,6 @@
 package com.florapin.app.network.auth
 
+import com.florapin.app.network.api.AuthApi
 import com.florapin.app.network.dto.TokenPair
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -10,12 +11,17 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
 
 /** TokenStore en mémoire pour les tests. */
 private class FakeTokenStore(
     private var access: String?,
     private var refresh: String?,
 ) : TokenStore {
+    var expirations = 0
+        private set
+
     override fun accessToken() = access
     override fun refreshToken() = refresh
     override fun save(accessToken: String, refreshToken: String) {
@@ -25,6 +31,11 @@ private class FakeTokenStore(
     override fun clear() {
         access = null
         refresh = null
+    }
+
+    override fun expireIfCurrent(expected: SessionAuthorization) {
+        if (authorization() == expected) expirations++
+        super.expireIfCurrent(expected)
     }
 }
 
@@ -103,6 +114,7 @@ class TokenAuthenticatorTest {
         // Refus explicite du serveur : session purgée.
         assertEquals(null, store.accessToken())
         assertEquals(null, store.refreshToken())
+        assertEquals(1, store.expirations)
     }
 
     @Test
@@ -130,6 +142,52 @@ class TokenAuthenticatorTest {
         // … mais l'utilisateur RESTE connecté (I12) : pas de purge des jetons.
         assertEquals("old", store.accessToken())
         assertEquals("r1", store.refreshToken())
+        assertEquals(0, store.expirations)
+    }
+
+    @Test
+    fun temporarilyUnavailableRefreshEndpointKeepsTheSession() {
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(503))
+        val authApi = Retrofit.Builder()
+            .baseUrl(server.url("/api/v1/"))
+            .addConverterFactory(MoshiConverterFactory.create())
+            .build()
+            .create(AuthApi::class.java)
+        val store = FakeTokenStore(access = "old", refresh = "r1")
+        val client = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor(store))
+            .authenticator(TokenAuthenticator(store, RetrofitTokenRefresher(authApi)))
+            .build()
+
+        val request = Request.Builder().url(server.url("/api/v1/flowers")).build()
+        client.newCall(request).execute().use { assertEquals(401, it.code) }
+        assertEquals("/api/v1/flowers", server.takeRequest().path)
+        assertEquals("/api/v1/auth/refresh", server.takeRequest().path)
+        assertEquals(0, store.expirations)
+        assertEquals("r1", store.refreshToken())
+    }
+
+    @Test
+    fun refreshResultDoesNotOverwriteANewerSession() {
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        val store = FakeTokenStore(access = "old", refresh = "r1")
+        val refresher = object : TokenRefresher {
+            override fun refresh(refreshToken: String): RefreshResult {
+                store.save("active", "active-refresh")
+                return RefreshResult.Success(TokenPair("outdated", "outdated-refresh"))
+            }
+        }
+        val client = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor(store))
+            .authenticator(TokenAuthenticator(store, refresher))
+            .build()
+
+        val request = Request.Builder().url(server.url("/api/v1/flowers")).build()
+        client.newCall(request).execute().use { assertEquals(401, it.code) }
+        assertEquals("active", store.accessToken())
+        assertEquals("active-refresh", store.refreshToken())
     }
 
     @Test

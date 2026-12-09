@@ -7,8 +7,8 @@ import okhttp3.Route
 
 /**
  * Sur un 401, tente un refresh des jetons (rotation) puis rejoue la requête avec
- * le nouvel access token. Abandonne (et purge) si le serveur refuse le refresh ;
- * une simple erreur réseau abandonne la requête SANS déconnecter l'utilisateur
+ * le nouvel access token. Un refus de refresh invalide la session ; une simple
+ * erreur réseau abandonne la requête et laisse la session locale accessible
  * (I12). Limite le nombre de tentatives pour éviter les boucles.
  */
 class TokenAuthenticator(
@@ -21,12 +21,16 @@ class TokenAuthenticator(
     override fun authenticate(route: Route?, response: Response): Request? {
         if (responseCount(response) >= 2) return null // déjà retenté
 
-        val refreshToken = tokenStore.refreshToken() ?: return null
         val failedToken = response.request.header("Authorization")
             ?.removePrefix("Bearer ")
+            ?: return null
+        val requestAccount = response.request.tag(RequestAccount::class.java)
 
         synchronized(lock) {
-            val current = tokenStore.accessToken()
+            val session = tokenStore.authorization()
+            val refreshToken = session.refresh ?: return null
+            if (requestAccount != null && requestAccount.userId != session.userId) return null
+            val current = session.access
             // Un autre thread a peut-être déjà rafraîchi : rejouer avec le récent.
             if (current != null && current != failedToken) {
                 return retryWith(response, current)
@@ -34,15 +38,16 @@ class TokenAuthenticator(
 
             return when (val result = refresher.refresh(refreshToken)) {
                 is RefreshResult.Success -> {
-                    tokenStore.save(
+                    val saved = tokenStore.refreshIfCurrent(
+                        session,
                         result.tokens.accessToken,
                         result.tokens.refreshToken,
                     )
-                    retryWith(response, result.tokens.accessToken)
+                    if (saved) retryWith(response, result.tokens.accessToken) else null
                 }
-                // Refus explicite du serveur : session invalide, on purge.
+                // Refus explicite du serveur : les identifiants réseau ont expiré.
                 RefreshResult.Rejected -> {
-                    tokenStore.clear()
+                    tokenStore.expireIfCurrent(session)
                     null
                 }
                 // Erreur transitoire (réseau…) : on abandonne la requête mais

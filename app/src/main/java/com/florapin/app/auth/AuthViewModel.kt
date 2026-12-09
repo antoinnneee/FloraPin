@@ -4,9 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.crypto.VaultOutcome
-import com.florapin.app.data.LocalSessionDataCleaner
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
@@ -127,7 +125,6 @@ class AuthViewModel(private val session: SessionManager) : ViewModel() {
         viewModelScope.launch {
             pendingPassword = null
             session.logout()
-            MediaKeyRegistry.clear()
             _state.value = AuthUiState.Idle
             onComplete()
         }
@@ -135,6 +132,16 @@ class AuthViewModel(private val session: SessionManager) : ViewModel() {
 
     fun clearError() {
         if (_state.value is AuthUiState.Error) _state.value = AuthUiState.Idle
+    }
+
+    fun discardExpiredVaultFlow() {
+        when (_state.value) {
+            is AuthUiState.ShowRecoveryCode, is AuthUiState.NeedsRecoveryCode, is AuthUiState.Success -> {
+                pendingPassword = null
+                _state.value = AuthUiState.Idle
+            }
+            else -> Unit
+        }
     }
 
     private fun messageOf(error: Exception): String = networkErrorMessage(error) { code ->
@@ -153,9 +160,7 @@ class AuthViewModel(private val session: SessionManager) : ViewModel() {
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val tokenStore = EncryptedTokenStore(context.applicationContext)
                     val apis = NetworkModule.createAuthenticated(tokenStore)
-                    val cleaner = LocalSessionDataCleaner.from(context)
-                    val session =
-                        NetworkModule.sessionManager(apis, tokenStore, cleaner)
+                    val session = NetworkModule.sessionManager(apis, tokenStore)
                     return AuthViewModel(session) as T
                 }
             }

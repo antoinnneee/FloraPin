@@ -2,6 +2,7 @@ package com.florapin.app.network
 
 import com.florapin.app.BuildConfig
 import com.florapin.app.network.api.AlbumsApi
+import com.florapin.app.network.api.AppVersionApi
 import com.florapin.app.network.api.AuthApi
 import com.florapin.app.network.api.BadgesApi
 import com.florapin.app.network.api.CommentsApi
@@ -15,7 +16,6 @@ import com.florapin.app.network.api.IdentificationApi
 import com.florapin.app.network.api.LikesApi
 import com.florapin.app.network.api.NotificationsApi
 import com.florapin.app.network.api.PhotosApi
-import com.florapin.app.network.api.PushApi
 import com.florapin.app.network.api.ReportsApi
 import com.florapin.app.network.api.SharesApi
 import com.florapin.app.network.api.SpeciesApi
@@ -27,6 +27,8 @@ import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.network.auth.TokenAuthenticator
 import com.florapin.app.network.auth.TokenStore
 import com.squareup.moshi.Moshi
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -39,7 +41,6 @@ class FloraApis(
     val sync: SyncApi,
     val friendships: FriendshipsApi,
     val shares: SharesApi,
-    val push: PushApi,
     val albums: AlbumsApi,
     val groups: GroupsApi,
     val photos: PhotosApi,
@@ -53,6 +54,7 @@ class FloraApis(
     val badges: BadgesApi,
     val crypto: CryptoApi,
     val reports: ReportsApi,
+    val appVersion: AppVersionApi,
 )
 
 /**
@@ -68,6 +70,9 @@ object NetworkModule {
     fun okHttpClient(
         extraInterceptors: List<okhttp3.Interceptor> = emptyList(),
     ): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .apply { extraInterceptors.forEach { addInterceptor(it) } }
         .addInterceptor(loggingInterceptor())
         .build()
@@ -88,7 +93,6 @@ object NetworkModule {
         sync = retrofit.create(SyncApi::class.java),
         friendships = retrofit.create(FriendshipsApi::class.java),
         shares = retrofit.create(SharesApi::class.java),
-        push = retrofit.create(PushApi::class.java),
         albums = retrofit.create(AlbumsApi::class.java),
         groups = retrofit.create(GroupsApi::class.java),
         photos = retrofit.create(PhotosApi::class.java),
@@ -102,7 +106,24 @@ object NetworkModule {
         badges = retrofit.create(BadgesApi::class.java),
         crypto = retrofit.create(CryptoApi::class.java),
         reports = retrofit.create(ReportsApi::class.java),
+        appVersion = retrofit.create(AppVersionApi::class.java),
     )
+
+    /**
+     * Client public dédié à la vérification de mise à jour (sans authentification
+     * et avec des délais courts pour rester imperceptible hors ligne).
+     */
+    fun createPublicAppVersionApi(
+        baseUrl: String = BuildConfig.API_BASE_URL,
+    ): AppVersionApi {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
+            .addInterceptor(loggingInterceptor())
+            .build()
+        return retrofit(baseUrl, client, moshi()).create(AppVersionApi::class.java)
+    }
 
     /**
      * Instance authentifiée **partagée** pour toute l'application (voir
@@ -142,6 +163,9 @@ object NetworkModule {
             .create(AuthApi::class.java)
         val refresher = RetrofitTokenRefresher(bareAuthApi)
         val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .addInterceptor(AuthInterceptor(tokenStore))
             .authenticator(TokenAuthenticator(tokenStore, refresher))
             .addInterceptor(loggingInterceptor())
@@ -158,7 +182,13 @@ object NetworkModule {
         apis: FloraApis,
         tokenStore: TokenStore,
         localData: SessionDataCleaner? = null,
-    ): SessionManager = SessionManager(apis.auth, tokenStore, localData, apis.crypto)
+    ): SessionManager = SessionManager(
+        authApi = apis.auth,
+        tokenStore = tokenStore,
+        localData = localData,
+        cryptoApi = apis.crypto,
+        computeDispatcher = Dispatchers.Default,
+    )
 
     private fun loggingInterceptor(): HttpLoggingInterceptor =
         HttpLoggingInterceptor().apply {

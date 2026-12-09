@@ -57,9 +57,12 @@ export class StorageCleanupService
     );
     const cutoff = Date.now() - graceMs;
     const [flowers, photos, users, objects] = await Promise.all([
-      this.flowers.find({ withDeleted: true }),
-      this.photos.find(),
-      this.users.find(),
+      this.flowers.find({
+        withDeleted: true,
+        select: ['id', 'imageKey', 'thumbnailKey'],
+      }),
+      this.photos.find({ select: ['id', 'imageKey', 'thumbnailKey'] }),
+      this.users.find({ select: ['id', 'avatarKey'] }),
       this.storage.list('flowers/'),
     ]);
     const referenced = new Set<string>();

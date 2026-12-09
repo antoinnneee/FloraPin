@@ -9,6 +9,32 @@ interface TokenStore {
     fun save(accessToken: String, refreshToken: String)
     fun clear()
 
+    fun authorization(): SessionAuthorization = SessionAuthorization(userId(), accessToken(), refreshToken())
+
+    fun refreshIfCurrent(expected: SessionAuthorization, accessToken: String, refreshToken: String): Boolean {
+        if (authorization() != expected) return false
+        save(accessToken, refreshToken)
+        return true
+    }
+
+    /** Invalide la session seulement si elle n'a pas changé pendant le rafraîchissement. */
+    fun expireIfCurrent(expected: SessionAuthorization) {
+        if (authorization() == expected) clear()
+    }
+
+    fun startSession(accessToken: String, refreshToken: String, profile: OfflineLoginProfile) {
+        if (userId() != profile.id) clearIdentityKeys()
+        saveUserId(profile.id)
+        saveDisplayName(profile.displayName)
+        save(accessToken, refreshToken)
+    }
+
+    fun startOfflineSession(profile: OfflineLoginProfile) {
+        clear()
+        saveUserId(profile.id)
+        saveDisplayName(profile.displayName)
+    }
+
     /** Id de l'utilisateur connecté (pour distinguer ses fleurs de celles des amis). */
     fun userId(): String? = null
 
@@ -44,7 +70,17 @@ interface TokenStore {
 
     /** Supprime les clés d'identité E2EE stockées localement. */
     fun clearIdentityKeys() {}
+
+    /** Retire les identifiants locaux du compte dont le serveur a confirmé la suppression. */
+    fun clearDeletedAccount(accountId: String) {
+        if (userId() != accountId) return
+        clearOfflineLogin()
+        clearIdentityKeys()
+        clear()
+    }
 }
+
+data class SessionAuthorization(val userId: String?, val access: String?, val refresh: String?)
 
 fun TokenStore.identityKeyPair(): IdentityKeyPair? {
     val pub = identityPublicKey()?.takeIf { it.isNotBlank() } ?: return null

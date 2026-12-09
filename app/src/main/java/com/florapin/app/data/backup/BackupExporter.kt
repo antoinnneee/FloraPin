@@ -1,7 +1,10 @@
 package com.florapin.app.data.backup
 
 import android.content.Context
+import com.florapin.app.capture.PhotoStorage
+import com.florapin.app.data.AccountStorage
 import com.florapin.app.data.AlbumRepository
+import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
 import com.squareup.moshi.Moshi
@@ -9,6 +12,9 @@ import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Exporte la bibliothèque locale (données + fichiers images) dans une archive
@@ -32,9 +38,9 @@ class BackupExporter(
 
     /**
      * Écrit l'archive dans [output] (typiquement le flux d'un document SAF).
-     * Le flux n'est PAS fermé ici (l'appelant qui l'a ouvert le referme).
+     * L'écriture et la fermeture du ZIP s'effectuent sur le dispatcher d'E/S.
      */
-    suspend fun export(output: OutputStream): BackupExportResult {
+    suspend fun export(output: OutputStream): BackupExportResult = withContext(Dispatchers.IO) {
         val flowerRows = flowers.allForBackup()
         val albumRows = albums.allActive()
         val crossRefRows = albums.allCrossRefsForBackup()
@@ -70,6 +76,7 @@ class BackupExporter(
                 }
             }
             sources.forEach { path ->
+                ensureActive()
                 val file = File(path)
                 val name = file.name
                 if (name.isBlank() || !file.exists() || !written.add(name)) return@forEach
@@ -77,10 +84,18 @@ class BackupExporter(
                 file.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
                 imageFiles++
+                // Inclut la miniature .thumb.webp associée si présente sur disque
+                // (évite que l'upload post-restauration échoue sur miniature absente).
+                val thumb = PhotoStorage.thumbnailFileFor(file)
+                if (thumb.isFile && thumb.length() > 0L && written.add(thumb.name)) {
+                    zip.putNextEntry(ZipEntry("${BackupManifest.PHOTOS_DIR}/${thumb.name}"))
+                    thumb.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
             }
         }
 
-        return BackupExportResult(
+        BackupExportResult(
             flowers = flowerRows.size,
             albums = albumRows.size,
             photos = photoRows.size,
@@ -89,13 +104,13 @@ class BackupExporter(
     }
 
     companion object {
-        /** Câble l'exporteur sur les repositories singletons. */
-        fun from(context: Context): BackupExporter {
-            val app = context.applicationContext
+        /** Câble l'exporteur sur la base du compte sélectionné à l'ouverture du profil. */
+        internal fun from(context: Context, storage: AccountStorage): BackupExporter {
+            val db = FloraDatabase.getInstance(context, storage)
             return BackupExporter(
-                flowers = FlowerRepository.from(app),
-                albums = AlbumRepository.from(app),
-                photos = PhotoRepository.from(app),
+                flowers = FlowerRepository(db.flowerDao()),
+                albums = AlbumRepository(db.albumDao()),
+                photos = PhotoRepository(db.photoDao()),
             )
         }
     }

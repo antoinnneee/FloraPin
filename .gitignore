@@ -1,6 +1,7 @@
 # Gradle
 .gradle/
 build/
+desktop/bin/
 !gradle/wrapper/gradle-wrapper.jar
 
 # Kotlin compiler caches
@@ -22,8 +23,10 @@ local.properties
 # Artefacts de release à la racine (AAB/APK signés, notes, captures Play Store)
 /dist/
 
-# Réglages/état de l'assistant (local à la machine)
+# Fichiers de travail locaux
 .claude/
+/.codex-remote-attachments/
+/screenshots/
 
 # Docs de travail locales (générées, non versionnées)
 FEATURES.md

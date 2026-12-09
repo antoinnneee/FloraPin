@@ -4,7 +4,7 @@ import android.content.Intent
 
 /**
  * Cible de navigation reconstruite depuis un tap sur notification. [type] est le
- * type FCM (« flower_shared », « flower_commented »…) ; [flowerServerId] est
+ * type de notification (« flower_shared », « flower_commented »…). [flowerServerId] est
  * l'identifiant SERVEUR (UUID) de la fleur concernée quand il y en a une — jamais
  * l'id local Room, qui n'existe pas dans le payload.
  */
@@ -16,7 +16,7 @@ data class NotificationTarget(
 )
 
 /**
- * Passerelle entre le service de push et l'UI : le [FloraMessagingService] range
+ * Passerelle entre la notification Android et l'UI : le [NotificationPublisher] range
  * le type + le serverId de la fleur dans les extras du [Intent] du PendingIntent ;
  * [MainActivity] les relit au tap pour router vers le contenu concerné.
  */
@@ -32,8 +32,6 @@ object NotificationRouting {
     fun parse(intent: Intent?): NotificationTarget? {
         intent ?: return null
         val type = intent.getStringExtra(EXTRA_TYPE)?.takeIf { it.isNotBlank() }
-        // Le serveur sérialise un flowerId absent en chaîne vide (FCM n'accepte
-        // que des String) : on la traite comme « pas de fleur ».
         val flowerId = intent.getStringExtra(EXTRA_FLOWER_ID)?.takeIf { it.isNotBlank() }
         val groupId = intent.getStringExtra(EXTRA_GROUP_ID)?.takeIf { it.isNotBlank() }
         if (type == null && flowerId == null && groupId == null) return null
@@ -81,7 +79,7 @@ object NotificationGrouping {
 /**
  * Actions rapides proposées sous une notification (TÂCHE 2.6) : « ❤️ J'aime » et
  * « Répondre » (RemoteInput → commentaire). Logique PURE (sans dépendance Android)
- * pour rester testable — le [FloraMessagingService] la consulte pour décider quels
+ * pour rester testable. Le [NotificationPublisher] la consulte pour décider quels
  * boutons attacher, et le [NotificationActionReceiver] exécute l'appel réseau.
  *
  * Règles :

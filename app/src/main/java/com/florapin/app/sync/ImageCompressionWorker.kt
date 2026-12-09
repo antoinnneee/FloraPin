@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import com.florapin.app.capture.ImageCompressionEngine
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
+import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
 import kotlinx.coroutines.sync.withLock
 
@@ -13,10 +14,14 @@ import kotlinx.coroutines.sync.withLock
 class ImageCompressionWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = SessionManager.storageLock.withLock {
+        val scheduledAccount = inputData.getString(SyncScheduler.KEY_ACCOUNT)
+        if (scheduledAccount == null || EncryptedTokenStore(applicationContext).userId() != scheduledAccount) {
+            return@withLock Result.success()
+        }
         val ok = ImageCompressionEngine(
             FlowerRepository.from(applicationContext),
             PhotoRepository.from(applicationContext),
         ).compressPending()
-        if (ok) Result.success() else Result.retry()
+        SyncRetryPolicy.resultForCompression(ok, runAttemptCount)
     }
 }

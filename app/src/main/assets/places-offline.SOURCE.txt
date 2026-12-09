@@ -1,0 +1,14 @@
+Index géographique hors ligne de FloraPin (`places-offline.bin.gz`)
+===================================================================
+
+Source : GeoNames (https://www.geonames.org/)
+Licence : Creative Commons Attribution 4.0 International (CC BY 4.0)
+          https://creativecommons.org/licenses/by/4.0/
+
+Archives utilisées :
+- FR.zip (communes françaises, hameaux/lieux-dits, forêts, cols et sommets)
+- cities1000.zip (communes >= 1 000 hab. pour BE, CH, ES, GB, IE, IT, JP, outre-mer FR et voisins)
+- cities5000.zip (villes >= 5 000 hab. pour le reste du monde)
+
+Régénération :
+  python tools/build_offline_places.py

@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew the Let's Encrypt certificate for FloraPin
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/florapin-tls-renew
+TimeoutStartSec=90s

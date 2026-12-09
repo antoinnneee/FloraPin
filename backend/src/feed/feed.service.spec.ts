@@ -104,43 +104,61 @@ describe('FeedService', () => {
   });
 
   it('pagine avec le curseur `before` : ne renvoie que les plus anciennes', async () => {
-    // Curseur = fleur 'b' (2026-06-21) : on attend 'a' puis 'c' (plus anciennes).
+    const idA = '00000000-0000-4000-8000-00000000000a';
+    const idB = '00000000-0000-4000-8000-00000000000b';
+    const idC = '00000000-0000-4000-8000-00000000000c';
+    shared = [
+      flower(idA, '2026-06-20T10:00:00Z'),
+      flower(idB, '2026-06-21T10:00:00Z'),
+      flower(idC, '2026-06-19T10:00:00Z'),
+    ];
     const result = await feed.getFeed(
       'viewer',
       undefined,
       50,
       'date',
-      '2026-06-21T10:00:00.000Z_b',
+      `2026-06-21T10:00:00.000Z_${idB}`,
     );
-    expect(result.map((f) => f.id)).toEqual(['a', 'c']);
+    expect(result.map((f) => f.id)).toEqual([idA, idC]);
   });
 
   it('curseur `before` : départage les dates égales par id (id < curseur)', async () => {
+    const idA = '00000000-0000-4000-8000-000000000001';
+    const idM = '00000000-0000-4000-8000-000000000005';
+    const idZ = '00000000-0000-4000-8000-000000000009';
     shared = [
-      flower('a', '2026-06-20T10:00:00Z'),
-      flower('m', '2026-06-20T10:00:00Z'),
-      flower('z', '2026-06-20T10:00:00Z'),
+      flower(idA, '2026-06-20T10:00:00Z'),
+      flower(idM, '2026-06-20T10:00:00Z'),
+      flower(idZ, '2026-06-20T10:00:00Z'),
     ];
-    // Même date, curseur id='m' → seules les fleurs d'id < 'm' suivent : 'a'.
     const result = await feed.getFeed(
       'viewer',
       undefined,
       50,
       'date',
-      '2026-06-20T10:00:00.000Z_m',
+      `2026-06-20T10:00:00.000Z_${idM}`,
     );
-    expect(result.map((f) => f.id)).toEqual(['a']);
+    expect(result.map((f) => f.id)).toEqual([idA]);
   });
 
   it('refuse le curseur `before` avec sort=likes', async () => {
     await expect(
-      feed.getFeed('viewer', undefined, 50, 'likes', '2026-06-21T10:00:00.000Z_b'),
+      feed.getFeed(
+        'viewer',
+        undefined,
+        50,
+        'likes',
+        '2026-06-21T10:00:00.000Z_00000000-0000-4000-8000-00000000000b',
+      ),
     ).rejects.toThrow();
   });
 
-  it('rejette un curseur `before` malformé', async () => {
+  it('rejette un curseur `before` malformé ou sans UUID valide', async () => {
     await expect(
       feed.getFeed('viewer', undefined, 50, 'date', 'pas-un-curseur'),
+    ).rejects.toThrow();
+    await expect(
+      feed.getFeed('viewer', undefined, 50, 'date', '2026-06-21T10:00:00.000Z_pas-un-uuid'),
     ).rejects.toThrow();
   });
 

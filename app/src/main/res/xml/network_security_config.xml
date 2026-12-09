@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Config réseau PRODUCTION (src/main) : interdit tout trafic HTTP en clair
+  sur toutes les versions d'Android, y compris Android 8.0 / 8.1 (API 26-27).
+  Surchargé uniquement par src/debug/res/xml/network_security_config.xml en debug.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

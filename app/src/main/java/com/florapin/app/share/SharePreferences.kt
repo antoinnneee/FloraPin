@@ -1,6 +1,7 @@
 package com.florapin.app.share
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 
 /** Destinataire présélectionné à l'ouverture de la feuille de partage. */
 enum class DefaultRecipient {
@@ -38,6 +39,10 @@ interface RecentRecipientsStore {
 class SharePreferences(context: Context) : RecentRecipientsStore {
     private val prefs =
         context.applicationContext.getSharedPreferences("florapin_share", Context.MODE_PRIVATE)
+    private val recipients = context.applicationContext.getSharedPreferences(
+        AccountStorage.current(context).name("florapin_share"),
+        Context.MODE_PRIVATE,
+    )
 
     /** Joindre la position GPS aux fleurs partagées. */
     fun includeGps(): Boolean = prefs.getBoolean(KEY_INCLUDE_GPS, DEFAULT_INCLUDE_GPS)
@@ -72,7 +77,7 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
      * ancien, au plus [RECENT_LIMIT] entrées.
      */
     override fun recentFriendIds(): List<String> =
-        prefs.getString(KEY_RECENTS, null)
+        recipients.getString(KEY_RECENTS, null)
             ?.split(SEPARATOR)
             ?.filter { it.isNotBlank() }
             .orEmpty()
@@ -85,7 +90,7 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
         if (friendId.isBlank()) return
         val updated = (listOf(friendId) + recentFriendIds().filterNot { it == friendId })
             .take(RECENT_LIMIT)
-        prefs.edit().putString(KEY_RECENTS, updated.joinToString(SEPARATOR)).apply()
+        recipients.edit().putString(KEY_RECENTS, updated.joinToString(SEPARATOR)).apply()
     }
 
     /**

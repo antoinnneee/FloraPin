@@ -22,9 +22,10 @@ class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
         if (PUBLIC_AUTH_PATHS.any { path.endsWith(it) }) {
             return chain.proceed(request)
         }
-        val token = tokenStore.accessToken() ?: return chain.proceed(request)
+        val session = tokenStore.authorization()
         val authorized = request.newBuilder()
-            .header("Authorization", "Bearer $token")
+            .tag(RequestAccount::class.java, RequestAccount(session.userId))
+            .apply { session.access?.let { header("Authorization", "Bearer $it") } }
             .build()
         return chain.proceed(authorized)
     }
@@ -48,3 +49,5 @@ class AuthInterceptor(private val tokenStore: TokenStore) : Interceptor {
         )
     }
 }
+
+internal class RequestAccount(val userId: String?)

@@ -98,19 +98,28 @@ export class AuthService {
     return this.buildAuthResult(user);
   }
 
-  /** Échange un refresh valide contre une nouvelle paire (rotation). */
+  /**
+   * Échange un refresh valide contre une nouvelle paire (rotation atomique).
+   * Toute tentative de réutilisation d'un jeton déjà révoqué (ou une course
+   * critique entre deux appels parallèles) révoque l'ensemble des sessions
+   * actives de l'utilisateur afin de contenir un vol de jeton.
+   */
   async refresh(refreshToken: string): Promise<TokenPair> {
     const payload = this.verifyRefresh(refreshToken);
     const record = await this.refreshTokens.findOne({
       where: { id: payload.jti },
     });
 
-    if (
-      !record ||
-      record.revokedAt ||
-      record.expiresAt.getTime() < Date.now() ||
-      record.tokenHash !== hashToken(refreshToken)
-    ) {
+    if (!record || record.tokenHash !== hashToken(refreshToken)) {
+      throw new UnauthorizedException('Refresh token invalide.');
+    }
+
+    if (record.revokedAt) {
+      await this.revokeAllRefreshTokens(record.userId);
+      throw new UnauthorizedException('Refresh token invalide.');
+    }
+
+    if (record.expiresAt.getTime() < Date.now()) {
       throw new UnauthorizedException('Refresh token invalide.');
     }
 
@@ -118,11 +127,29 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('Utilisateur introuvable.');
     }
+    if (user.suspendedAt) {
+      await this.revokeAllRefreshTokens(user.id);
+      throw new ForbiddenException('Ce compte a été suspendu.');
+    }
 
-    record.revokedAt = new Date();
-    await this.refreshTokens.save(record);
+    const revoked = await this.refreshTokens.update(
+      { id: record.id, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
+    if (!revoked.affected) {
+      // Un appel concurrent a déjà consommé ce jeton : révocation globale.
+      await this.revokeAllRefreshTokens(record.userId);
+      throw new UnauthorizedException('Refresh token invalide.');
+    }
 
     return this.issueTokens(user);
+  }
+
+  private async revokeAllRefreshTokens(userId: string): Promise<void> {
+    await this.refreshTokens.update(
+      { userId, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
   }
 
   /**

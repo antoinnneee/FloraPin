@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdminModule } from './admin/admin.module';
 import { AlbumsModule } from './albums/albums.module';
+import { AppVersionModule } from './app-version/app-version.module';
 import { AuthModule } from './auth/auth.module';
 import { BadgesModule } from './badges/badges.module';
 import { ClientLogsModule } from './client-logs/client-logs.module';
@@ -15,6 +16,7 @@ import { FlowersModule } from './flowers/flowers.module';
 import { FriendProfileModule } from './friend-profile/friend-profile.module';
 import { FriendshipsModule } from './friendships/friendships.module';
 import { GroupsModule } from './groups/groups.module';
+import { HealthModule } from './health/health.module';
 import { IdentificationRequestsModule } from './identification-requests/identification-requests.module';
 import { LikesModule } from './likes/likes.module';
 import { MailModule } from './mail/mail.module';
@@ -53,12 +55,14 @@ import { UsersModule } from './users/users.module';
     MailModule,
     CryptoModule,
     AdminModule,
+    AppVersionModule,
     AuthModule,
     UsersModule,
     FlowersModule,
     SpeciesModule,
     AlbumsModule,
     GroupsModule,
+    HealthModule,
     FriendshipsModule,
     NotificationsModule,
     SharesModule,

@@ -2,8 +2,13 @@ package com.florapin.app.data
 
 import android.content.Context
 import com.florapin.app.badges.BadgeCalculator
+import com.florapin.app.badges.UnlockedBadge
 import com.florapin.app.geo.RegionResolver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Persistance des badges « collection » (TÂCHE 5.3) : orchestre le calcul local
@@ -23,12 +28,18 @@ import kotlinx.coroutines.flow.Flow
  * Device-first : le résolveur de régions est chargé au mieux ; s'il échoue
  * (assets absents), les badges géographiques sont simplement omis.
  */
-class BadgeRepository(
+class BadgeRepository private constructor(
     private val badgeDao: BadgeDao,
     private val flowerDao: FlowerDao,
-    private val calculator: BadgeCalculator,
+    private val calculator: suspend () -> BadgeCalculator,
     private val baseline: BaselineFlag,
 ) {
+    constructor(
+        badgeDao: BadgeDao,
+        flowerDao: FlowerDao,
+        calculator: BadgeCalculator,
+        baseline: BaselineFlag,
+    ) : this(badgeDao, flowerDao, { calculator }, baseline)
 
     /** Tous les paliers débloqués, observés en continu (grille Badges). */
     val badges: Flow<List<BadgeEntity>> = badgeDao.observeAll()
@@ -41,14 +52,13 @@ class BadgeRepository(
      *
      * @param now horodatage de déblocage (injectable pour les tests).
      */
-    suspend fun recompute(now: Long = System.currentTimeMillis()): List<BadgeEntity> {
-        val input = BadgeCalculator.Input(
-            flowerCount = flowerDao.countActive(),
-            distinctSpeciesCount = flowerDao.countDistinctSpecies(),
-            geoTimes = flowerDao.geoTimes(),
-        )
-        val unlocked = calculator.compute(input)
+    suspend fun recompute(now: Long = System.currentTimeMillis()): List<BadgeEntity> =
+        withContext(Dispatchers.Default) {
+            val unlocked = calculator().compute(readInput())
+            persistenceLock.withLock { persistUnlocked(unlocked, now) }
+        }
 
+    private suspend fun persistUnlocked(unlocked: List<UnlockedBadge>, now: Long): List<BadgeEntity> {
         val existing = badgeDao.all().mapTo(mutableSetOf()) { it.badgeId to it.tier }
         val isBaseline = !baseline.isDone()
 
@@ -78,14 +88,15 @@ class BadgeRepository(
      * alimente la grille Badges pour afficher « 34 / 50 » sans dériver le compteur
      * des seuils déjà franchis. Recharge les agrégats depuis les fleurs actives.
      */
-    suspend fun currentProgress(): BadgeCalculator.Progress {
-        val input = BadgeCalculator.Input(
-            flowerCount = flowerDao.countActive(),
-            distinctSpeciesCount = flowerDao.countDistinctSpecies(),
-            geoTimes = flowerDao.geoTimes(),
-        )
-        return calculator.progress(input)
+    suspend fun currentProgress(): BadgeCalculator.Progress = withContext(Dispatchers.Default) {
+        calculator().progress(readInput())
     }
+
+    private suspend fun readInput() = BadgeCalculator.Input(
+        flowerCount = flowerDao.countActive(),
+        distinctSpeciesCount = flowerDao.countDistinctSpecies(),
+        geoTimes = flowerDao.geoTimes(),
+    )
 
     /** Paliers pas encore « vus » (à célébrer), sans les consommer. */
     suspend fun unseen(): List<BadgeEntity> = badgeDao.unseen()
@@ -94,7 +105,7 @@ class BadgeRepository(
     suspend fun markAllSeen() = badgeDao.markAllSeen()
 
     /** Purge tous les badges et réarme la baseline (changement de compte — NODE-93). */
-    suspend fun deleteAll() {
+    suspend fun deleteAll() = persistenceLock.withLock {
         badgeDao.deleteAll()
         baseline.reset()
     }
@@ -114,9 +125,10 @@ class BadgeRepository(
      * [BaselineFlag] persistant dans un fichier de prefs dédié — sans lien avec
      * `florapin_sync` (jamais purgé/`clear()`), conformément aux règles projet.
      */
-    class BaselinePrefs(context: Context) : BaselineFlag {
-        private val prefs = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    internal class BaselinePrefs(context: Context, storage: AccountStorage) : BaselineFlag {
+        private val prefs by lazy {
+            context.applicationContext.getSharedPreferences(storage.name(PREFS), Context.MODE_PRIVATE)
+        }
 
         override fun isDone(): Boolean = prefs.getBoolean(KEY_BASELINE, false)
 
@@ -135,19 +147,23 @@ class BadgeRepository(
     }
 
     companion object {
+        private val persistenceLock = Mutex()
+
         /**
          * Construit le dépôt en chargeant au mieux le résolveur de régions
          * embarqué. En cas d'échec (assets indisponibles), les badges
          * géographiques sont omis (dégradation device-first).
          */
-        fun from(context: Context): BadgeRepository {
-            val db = FloraDatabase.getInstance(context)
-            val resolver = runCatching { RegionResolver.fromAssets(context) }.getOrNull()
+        fun from(context: Context): BadgeRepository = from(context, AccountStorage.current(context))
+
+        internal fun from(context: Context, storage: AccountStorage): BadgeRepository {
+            val app = context.applicationContext
+            val db = FloraDatabase.getInstance(app, storage)
             return BadgeRepository(
                 badgeDao = db.badgeDao(),
                 flowerDao = db.flowerDao(),
-                calculator = BadgeCalculator(resolver),
-                baseline = BaselinePrefs(context),
+                calculator = { BadgeCalculator(RegionResolver.fromAssetsOrNull(app)) },
+                baseline = BaselinePrefs(app, storage),
             )
         }
     }

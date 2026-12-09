@@ -13,8 +13,9 @@ import org.maplibre.android.maps.MapView
 
 /**
  * Crée un [MapView] MapLibre et relaie les évènements de cycle de vie Compose
- * vers ses callbacks (onStart/onResume/onPause/onStop). La destruction est gérée
- * dans `onDispose` pour couvrir le retrait de la composition.
+ * vers ses callbacks (onStart/onResume/onPause/onStop). La destruction dans
+ * `onDispose` s'assure toujours d'appeler `onPause()` puis `onStop()` avant
+ * `onDestroy()` (évite les crashs natifs EGL au `popBackStack()`).
  */
 @Composable
 fun rememberMapViewWithLifecycle(): MapView {
@@ -30,11 +31,25 @@ fun rememberMapViewWithLifecycle(): MapView {
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
+        var started = false
+        var resumed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_START -> {
+                    if (!started) {
+                        mapView.onStart()
+                        started = true
+                    }
+                }
                 Lifecycle.Event.ON_RESUME -> {
-                    mapView.onResume()
+                    if (!started) {
+                        mapView.onStart()
+                        started = true
+                    }
+                    if (!resumed) {
+                        mapView.onResume()
+                        resumed = true
+                    }
                     mapView.visibility = View.VISIBLE
                 }
                 Lifecycle.Event.ON_PAUSE -> {
@@ -43,11 +58,21 @@ fun rememberMapViewWithLifecycle(): MapView {
                     // dès la perte du focus évite qu'elle disparaisse après le
                     // reste de l'écran lors d'un retour/navigation.
                     mapView.visibility = View.INVISIBLE
-                    mapView.onPause()
+                    if (resumed) {
+                        mapView.onPause()
+                        resumed = false
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     mapView.visibility = View.INVISIBLE
-                    mapView.onStop()
+                    if (resumed) {
+                        mapView.onPause()
+                        resumed = false
+                    }
+                    if (started) {
+                        mapView.onStop()
+                        started = false
+                    }
                 }
                 else -> Unit
             }
@@ -56,6 +81,14 @@ fun rememberMapViewWithLifecycle(): MapView {
         onDispose {
             lifecycle.removeObserver(observer)
             mapView.visibility = View.INVISIBLE
+            if (resumed) {
+                mapView.onPause()
+                resumed = false
+            }
+            if (started) {
+                mapView.onStop()
+                started = false
+            }
             mapView.onDestroy()
         }
     }

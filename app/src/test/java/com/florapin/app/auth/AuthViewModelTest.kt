@@ -1,6 +1,7 @@
 package com.florapin.app.auth
 
 import com.florapin.app.network.api.AuthApi
+import com.florapin.app.network.api.CryptoApi
 import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.network.auth.TokenStore
 import com.florapin.app.network.auth.OfflineLoginProfile
@@ -21,6 +22,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +31,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.HttpException
+import retrofit2.Retrofit
 import retrofit2.Response
+import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.IOException
 
 private class MemTokenStore : TokenStore {
@@ -73,6 +78,7 @@ private val USER = UserDto("u1", "a@b.c", "Alice", "2026-06-21T09:00:00Z")
 private class FakeAuthApi(
     private val failLogin: Boolean = false,
     private val failLoginOffline: Boolean = false,
+    private val loginHttpStatus: Int? = null,
 ) : AuthApi {
     override suspend fun register(body: RegisterRequest): AuthResponse =
         AuthResponse(USER, "acc", "ref")
@@ -81,6 +87,7 @@ private class FakeAuthApi(
         if (failLogin) {
             throw HttpException(Response.error<AuthResponse>(401, "".toResponseBody()))
         }
+        loginHttpStatus?.let { throw HttpException(Response.error<AuthResponse>(it, "".toResponseBody())) }
         return AuthResponse(USER, "acc", "ref")
     }
     override suspend fun refresh(body: RefreshRequest): TokenPair = TokenPair("a", "r")
@@ -232,12 +239,65 @@ class AuthViewModelTest {
 
         val offlineSession = SessionManager(FakeAuthApi(failLoginOffline = true), store)
         val user = offlineSession.login("A@B.C", "last-password")
+        assertEquals("u1", store.userId())
+        assertEquals(null, store.refreshToken())
 
         assertEquals("u1", user.id)
         assertEquals("Alice", user.displayName)
         assertTrue(runCatching {
             offlineSession.login("a@b.c", "wrong-password")
         }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun serverOutageAfterExpiryStillOpensTheRememberedAccount() = runTest {
+        val store = MemTokenStore()
+        SessionManager(FakeAuthApi(), store).login(USER.email, "known-password")
+        store.expireIfCurrent(store.authorization())
+        val session = SessionManager(FakeAuthApi(loginHttpStatus = 503), store)
+        val vm = AuthViewModel(session)
+
+        vm.login(USER.email, "known-password")
+        advanceUntilIdle()
+
+        assertEquals(AuthUiState.Success(USER), vm.state.value)
+        assertEquals(USER.id, store.userId())
+        assertEquals(null, store.refreshToken())
+    }
+
+    @Test
+    fun explicitServerRefusalDoesNotUseTheCachedPassword() = runTest {
+        val store = MemTokenStore()
+        val previousSession = SessionManager(FakeAuthApi(), store)
+        previousSession.login(USER.email, "known-password")
+        previousSession.logout()
+
+        for (code in listOf(401, 403, 429)) {
+            val session = SessionManager(FakeAuthApi(loginHttpStatus = code), store)
+            val failure = runCatching { session.login(USER.email, "known-password") }.exceptionOrNull()
+            assertEquals(code, (failure as? HttpException)?.code())
+            assertEquals(null, store.userId())
+        }
+    }
+
+    @Test
+    fun unavailableVaultAfterOnlineLoginStillAllowsLocalAccess() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(502))
+            val cryptoApi = Retrofit.Builder()
+                .baseUrl(server.url("/api/v1/"))
+                .addConverterFactory(MoshiConverterFactory.create())
+                .build()
+                .create(CryptoApi::class.java)
+            val store = MemTokenStore()
+            val session = SessionManager(FakeAuthApi(), store, cryptoApi = cryptoApi)
+
+            val (user, _) = session.loginWithVault(USER.email, "known-password")
+
+            assertEquals(USER.id, user.id)
+            assertEquals(USER.id, store.userId())
+            assertEquals(null, store.refreshToken())
+        }
     }
 
     @Test

@@ -36,7 +36,7 @@ déploiement). Documents liés :
 
 | Domaine | Technologies |
 |---------|--------------|
-| App     | Kotlin, Jetpack Compose, CameraX, Room, MapLibre GL, Coil, Navigation Compose, Play Services Location |
+| App     | Kotlin, Jetpack Compose, CameraX, Room, MapLibre GL, Coil, Navigation Compose, LocationManager GNSS |
 | Backend | NestJS (TypeScript), TypeORM, PostgreSQL + PostGIS, MinIO (S3), JWT + refresh, Swagger |
 | Infra   | Docker Compose, Caddy (HTTPS), VPS auto-hébergé |
 | CI      | GitHub Actions (lint + tests + assembleDebug) |
@@ -47,11 +47,12 @@ Organisation par fonctionnalité sous `com.florapin.app` :
 
 - `capture/` — `CameraScreen` (preview + obturateur), `PhotoStorage` (JPEG
   temporaire puis WebP privé), `CaptureFlow` (permission → capture → GPS →
-  persistance), `ImageCompressionEngine` (Lanczos3 + WebP + miniature en
-  arrière-plan). `ImageQualityPolicy` centralise les profils Standard
-  (3 200 px/Q70) et Premium (4 000 px/Q90). Le flag de build
-  `PREMIUM_FOR_ALL_BETA` force temporairement Premium pour tous les comptes.
-- `location/` — `LocationProvider` (FusedLocationProvider, coroutine), `GeoPoint`.
+  persistance), `ImageCompressionEngine` (décodage JPEG sous-échantillonné,
+  redimensionnement avec correction EXIF, WebP et miniature en arrière-plan).
+  `ImageQualityPolicy` centralise les profils Standard (3 200 px/Q70) et
+  Premium (4 000 px/Q90). Le flag `PREMIUM_FOR_ALL_V1` active Premium pour
+  tous les comptes.
+- `location/` — `LocationProvider` (`LocationManager` GNSS natif, coroutine), `GeoPoint`.
 - `data/` — `FlowerEntity`, `FlowerDao`, `FloraDatabase` (Room), `FlowerRepository`.
 - `gallery/`, `detail/` — listes/écran détail (ViewModels + Flows).
 - `map/` — `MapScreen` (MapLibre), `MapClustering` (source GeoJSON clusterisée),

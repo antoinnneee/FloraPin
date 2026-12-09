@@ -1,5 +1,6 @@
 ---
 import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import release from '../windows-release.json';
 
 // Le manifeste est réécrit par `./gradlew :desktop:publishWindowsRelease`, qui
@@ -10,7 +11,7 @@ import release from '../windows-release.json';
 // afficherait un lien mort. Le build Astro tournant là où les fichiers sont
 // servis, il peut vérifier la présence réelle du fichier — et en lire la taille
 // exacte plutôt que de recopier une valeur qui pourrait avoir vieilli.
-const archive = new URL(`../../public/telechargements/${release.fileName}`, import.meta.url);
+const archive = resolve('public', 'telechargements', release.fileName);
 const present = existsSync(archive);
 const disponible = release.available && present;
 const poids = present ? `${Math.round(statSync(archive).size / 1024 / 1024)} Mo` : null;

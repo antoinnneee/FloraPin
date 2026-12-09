@@ -1,9 +1,11 @@
 package com.florapin.app.profile
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 import com.florapin.app.data.BadgeRepository
 import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.thumbnailModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -51,11 +53,18 @@ interface ProfileCollection {
 private class AndroidProfileCollection(private val context: Context) : ProfileCollection {
 
     override suspend fun badgeCount(): Int = withContext(Dispatchers.IO) {
+        val storage = AccountStorage.current(context)
         // Recalcule d'abord (idempotent) pour que le compteur reste juste même si
         // l'onglet Badges n'a pas encore été ouvert ; le résolveur de régions est
         // chargé au mieux (dégradation device-first si les assets manquent).
-        runCatching { BadgeRepository.from(context).recompute() }
-        FloraDatabase.getInstance(context).badgeDao().count()
+        try {
+            BadgeRepository.from(context, storage).recompute()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Le compteur enregistré reste disponible si le recalcul échoue.
+        }
+        FloraDatabase.getInstance(context, storage).badgeDao().count()
     }
 
     override suspend fun recentFlowers(limit: Int): List<RecentFlower> =

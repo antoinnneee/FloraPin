@@ -2,7 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import Footer from '../components/Footer.astro';
 
-const lastUpdated = '4 juillet 2026';
+const lastUpdated = '9 décembre 2026';
 const contact = 'contact@florapin.pattounecorp.ovh';
 // Objet du mail pré-rempli pour la demande hors application.
 const mailSubject = encodeURIComponent('Demande de suppression de compte FloraPin');
@@ -34,8 +34,11 @@ const mailto = `mailto:${contact}?subject=${mailSubject}&body=${mailBody}`;
         <h2>Méthode 1 — Depuis l'application (recommandé)</h2>
         <ol>
           <li>Ouvrez FloraPin et connectez-vous à votre compte.</li>
-          <li>Rendez-vous dans l'onglet <strong>Profil</strong>.</li>
-          <li>Appuyez sur <strong>« Supprimer mon compte »</strong>.</li>
+          <li>
+            Rendez-vous dans l'écran <strong>Profil</strong>, puis ouvrez
+            l'onglet <strong>Configuration</strong>.
+          </li>
+          <li>Appuyez sur <strong>« Supprimer mon compte »</strong> en bas de l'écran.</li>
           <li>
             Confirmez en saisissant votre mot de passe. La suppression est
             immédiate et irréversible.
@@ -65,12 +68,12 @@ const mailto = `mailto:${contact}?subject=${mailSubject}&body=${mailBody}`;
         <h2>Quelles données sont supprimées ?</h2>
         <p>La suppression efface définitivement, sur nos serveurs :</p>
         <ul>
-          <li>Votre compte et votre adresse email ;</li>
+          <li>Votre compte, votre adresse email et votre coffre de clés chiffré ;</li>
           <li>Vos fleurs, photos et miniatures ;</li>
           <li>Vos albums et vos notes ;</li>
-          <li>Vos partages, amitiés et propositions d'identification ;</li>
-          <li>Vos commentaires ;</li>
-          <li>Vos notifications et l'enregistrement de vos appareils.</li>
+          <li>Vos partages, amitiés, blocages et propositions d'identification ;</li>
+          <li>Vos commentaires et réactions ;</li>
+          <li>Vos notifications, jetons de session et journaux techniques envoyés.</li>
         </ul>
         <p>
           Aucune de ces données n'est conservée après la suppression : l'effacement

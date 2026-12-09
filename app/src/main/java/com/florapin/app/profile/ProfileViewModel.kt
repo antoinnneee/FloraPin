@@ -9,9 +9,11 @@ import androidx.lifecycle.viewModelScope
 import com.florapin.app.data.LocalSessionDataCleaner
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.IdentificationApi
+import com.florapin.app.network.auth.AccountDeletionIdentityChanged
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.network.auth.TokenStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,9 +85,11 @@ class ProfileViewModel(
     private val diagnostics: ProfileDiagnostics = ProfileDiagnostics.NOOP,
 ) : ViewModel() {
 
+    private val profileAccountId = tokenStore.userId().orEmpty()
+
     private val _state = MutableStateFlow(
         ProfileUiState(
-            userId = tokenStore.userId().orEmpty(),
+            userId = profileAccountId,
             displayName = tokenStore.displayName().orEmpty(),
         ),
     )
@@ -151,10 +155,11 @@ class ProfileViewModel(
      * est renseigné.
      */
     fun deleteAccount(password: String, onDeleted: () -> Unit) {
+        if (_state.value.deleting) return
         _state.update { it.copy(deleting = true, deleteError = null) }
         viewModelScope.launch {
             try {
-                session.deleteAccount(password)
+                session.deleteAccount(profileAccountId, password)
                 onDeleted()
             } catch (e: Exception) {
                 _state.update {
@@ -165,6 +170,7 @@ class ProfileViewModel(
     }
 
     private fun deleteMessageOf(error: Throwable): String = when {
+        error is AccountDeletionIdentityChanged -> "La session a changé. Reconnectez-vous au compte à supprimer."
         error is HttpException && error.code() == 401 -> "Mot de passe incorrect."
         else -> "Suppression impossible. Réessayez."
     }
@@ -307,21 +313,9 @@ class ProfileViewModel(
      * local : n'exige aucun réseau.
      */
     fun exportBackup(destination: Uri) {
-        _state.update { it.copy(backupRunning = true, backupMessage = null) }
-        viewModelScope.launch {
-            _state.value = try {
-                val result = backup.export(destination)
-                _state.value.copy(
-                    backupRunning = false,
-                    backupMessage = "Sauvegarde créée : ${result.flowers} fleur(s), " +
-                        "${result.imageFiles} photo(s).",
-                )
-            } catch (e: Exception) {
-                _state.value.copy(
-                    backupRunning = false,
-                    backupMessage = "Échec de la sauvegarde. Réessayez.",
-                )
-            }
+        runBackup("Échec de la sauvegarde. Réessayez.") {
+            val result = backup.export(destination)
+            "Sauvegarde créée : ${result.flowers} fleur(s), ${result.imageFiles} photo(s)."
         }
     }
 
@@ -330,20 +324,26 @@ class ProfileViewModel(
      * écrasement — TÂCHE 1.5).
      */
     fun importBackup(source: Uri) {
+        runBackup("Échec de la restauration : archive illisible ?") {
+            val result = backup.import(source)
+            "Restauration terminée : ${result.flowersAdded} " +
+                "fleur(s) ajoutée(s), ${result.flowersSkipped} déjà présente(s)."
+        }
+    }
+
+    private fun runBackup(failureMessage: String, action: suspend () -> String) {
+        if (_state.value.backupRunning) return
         _state.update { it.copy(backupRunning = true, backupMessage = null) }
         viewModelScope.launch {
-            _state.value = try {
-                val result = backup.import(source)
-                _state.value.copy(
-                    backupRunning = false,
-                    backupMessage = "Restauration terminée : ${result.flowersAdded} " +
-                        "fleur(s) ajoutée(s), ${result.flowersSkipped} déjà présente(s).",
-                )
-            } catch (e: Exception) {
-                _state.value.copy(
-                    backupRunning = false,
-                    backupMessage = "Échec de la restauration : archive illisible ?",
-                )
+            try {
+                val message = action()
+                _state.update { it.copy(backupMessage = message) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _state.update { it.copy(backupMessage = failureMessage) }
+            } finally {
+                _state.update { it.copy(backupRunning = false) }
             }
         }
     }

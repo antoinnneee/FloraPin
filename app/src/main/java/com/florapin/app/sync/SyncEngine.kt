@@ -15,6 +15,7 @@ import com.florapin.app.network.api.FlowersApi
 import com.florapin.app.network.api.SyncApi
 import com.florapin.app.network.dto.SyncPushRequest
 import java.io.File
+import java.io.FileNotFoundException
 import java.time.Instant
 import retrofit2.HttpException
 
@@ -65,44 +66,51 @@ class SyncEngine(
         val deleted = pending.filter { it.serverId != null && it.deletedAt != null }
 
         if (created.isNotEmpty()) {
-            val prepared = created.map { it.toEncryptedPushItem(keyPair) }
-            val updatedByLocalId = prepared.associate { (item, entity) ->
-                entity.id to entity
-            }
-            // Persiste d'abord les clés générées localement dans Room avant le push.
-            prepared.forEach { (_, entity) ->
-                if (entity.encryptionVersion == 1) {
-                    repository.update(entity)
+            // Découpe les lots de création (50 fleurs max par requête) pour
+            // rester sous les limites JSON/timeout sur 4G lors d'une 1re sync.
+            created.chunked(PUSH_CHUNK_SIZE).forEach { chunk ->
+                val prepared = chunk.map { it.toEncryptedPushItem(keyPair) }
+                val updatedByLocalId = prepared.associate { (item, entity) ->
+                    entity.id to entity
                 }
-            }
-
-            val results = syncApi.push(SyncPushRequest(prepared.map { it.first }))
-                .associateBy { it.localId }
-
-            created.forEach { orig ->
-                val local = updatedByLocalId[orig.id] ?: orig
-                val result = results[local.id.toString()] ?: return@forEach
-                val serverUpdatedAt = runCatching { isoToMillis(result.flower.updatedAt) }
-                    .getOrDefault(now())
-
-                repository.findByServerId(result.flower.id)?.let { duplicate ->
-                    if (duplicate.id != local.id) purgeLocal(duplicate)
+                // Persiste d'abord les clés générées localement dans Room avant le push.
+                prepared.forEach { (_, entity) ->
+                    if (entity.encryptionVersion == 1) {
+                        repository.update(entity)
+                    }
                 }
-                repository.markSynced(
-                    local.id,
-                    result.flower.id,
-                    serverUpdatedAt,
-                    local.updatedAt,
-                )
-                local.copy(serverId = result.flower.id).registerLocalKeys()
 
-                if (local.imagePath.isNotEmpty()) {
-                    val uploaded = runCatching {
-                        uploadFlowerImage(result.flower.id, File(local.imagePath))
-                    }.isSuccess
-                    if (!uploaded) repository.setImagePendingUpload(local.id, true)
+                val results = syncApi.push(SyncPushRequest(prepared.map { it.first }))
+                    .associateBy { it.localId }
+
+                chunk.forEach { orig ->
+                    val local = updatedByLocalId[orig.id] ?: orig
+                    val result = results[local.id.toString()] ?: return@forEach
+                    val serverUpdatedAt = runCatching { isoToMillis(result.flower.updatedAt) }
+                        .getOrDefault(now())
+
+                    repository.findByServerId(result.flower.id)?.let { duplicate ->
+                        if (duplicate.id != local.id) purgeLocal(duplicate)
+                    }
+                    repository.markSynced(
+                        local.id,
+                        result.flower.id,
+                        serverUpdatedAt,
+                        local.updatedAt,
+                    )
+                    local.copy(serverId = result.flower.id).registerLocalKeys()
+
+                    if (local.imagePath.isNotEmpty()) {
+                        val uploadResult = runCatching {
+                            uploadFlowerImage(result.flower.id, File(local.imagePath))
+                        }
+                        val error = uploadResult.exceptionOrNull()
+                        if (error != null && !isPermanentMissingImageError(error)) {
+                            repository.setImagePendingUpload(local.id, true)
+                        }
+                    }
+                    runCatching { autoShareFlower(result.flower.id) }
                 }
-                runCatching { autoShareFlower(result.flower.id) }
             }
         }
 
@@ -146,12 +154,20 @@ class SyncEngine(
                 repository.setImagePendingUpload(flower.id, false)
                 return@forEach
             }
-            runCatching {
+            val result = runCatching {
                 uploadFlowerImage(serverId, File(flower.imagePath))
+            }
+            val error = result.exceptionOrNull()
+            if (error == null || isPermanentMissingImageError(error)) {
                 repository.setImagePendingUpload(flower.id, false)
             }
         }
     }
+
+    private fun isPermanentMissingImageError(error: Throwable): Boolean =
+        error is MissingLocalImageException ||
+            error is FileNotFoundException ||
+            (error is HttpException && error.code() == 404)
 
     private suspend fun purgeLocal(flower: FlowerEntity) {
         photoSync?.purgeForFlower(flower.id)
@@ -218,4 +234,8 @@ class SyncEngine(
     }
 
     private fun isoToMillis(iso: String): Long = Instant.parse(iso).toEpochMilli()
+
+    private companion object {
+        const val PUSH_CHUNK_SIZE = 50
+    }
 }

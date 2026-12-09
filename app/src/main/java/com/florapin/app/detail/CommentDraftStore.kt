@@ -1,6 +1,7 @@
 package com.florapin.app.detail
 
 import android.content.Context
+import com.florapin.app.data.AccountStorage
 
 /**
  * Persistance locale des brouillons de commentaires, indexés par fleur
@@ -25,7 +26,7 @@ interface CommentDraftStore {
 /** Implémentation SharedPreferences (fichier dédié, jamais `.clear()`). */
 class PrefsCommentDraftStore(context: Context) : CommentDraftStore {
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getSharedPreferences(AccountStorage.current(context).name(PREFS), Context.MODE_PRIVATE)
 
     override fun load(flowerServerId: String): String =
         prefs.getString(key(flowerServerId), "") ?: ""

@@ -1,6 +1,7 @@
 package com.florapin.app.profile
 
 import com.florapin.app.network.api.AuthApi
+import com.florapin.app.network.auth.SessionDataCleaner
 import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.network.auth.TokenStore
 import com.florapin.app.network.dto.AuthResponse
@@ -34,14 +35,17 @@ private class MemTokenStore(displayName: String? = null) : TokenStore {
     private var a: String? = null
     private var r: String? = null
     private var name: String? = displayName
+    private var accountId: String? = USER.id
     var cleared = false
         private set
     override fun accessToken() = a
     override fun refreshToken() = r
+    override fun userId() = accountId
+    override fun saveUserId(userId: String) { accountId = userId }
     override fun displayName() = name
     override fun saveDisplayName(displayName: String) { name = displayName }
     override fun save(accessToken: String, refreshToken: String) { a = accessToken; r = refreshToken }
-    override fun clear() { a = null; r = null; name = null; cleared = true }
+    override fun clear() { a = null; r = null; name = null; accountId = null; cleared = true }
 }
 
 private class FakeAuthApi(
@@ -49,22 +53,28 @@ private class FakeAuthApi(
     private val deleteStatus: Int = 204,
     private val changePasswordStatus: Int = 200,
 ) : AuthApi {
+    var currentUser = USER
+    var deletionRequests = 0
+        private set
+
     override suspend fun register(body: RegisterRequest): AuthResponse = AuthResponse(USER, "acc", "ref")
     override suspend fun login(body: LoginRequest): AuthResponse = AuthResponse(USER, "acc", "ref")
     override suspend fun refresh(body: RefreshRequest): TokenPair = TokenPair("a", "r")
     override suspend fun logout(body: RefreshRequest): Response<Unit> = Response.success(null)
     override suspend fun me(): UserDto {
         if (failMe) throw RuntimeException("offline")
-        return USER
+        return currentUser
     }
-    override suspend fun deleteAccount(body: DeleteAccountRequest): Response<Unit> =
-        if (deleteStatus in 200..299) Response.success(null)
+    override suspend fun deleteAccount(body: DeleteAccountRequest): Response<Unit> {
+        deletionRequests++
+        return if (deleteStatus in 200..299) Response.success(null)
         else Response.error("".toResponseBody(), okhttp3.Response.Builder()
             .code(deleteStatus)
             .message("err")
             .protocol(okhttp3.Protocol.HTTP_1_1)
             .request(okhttp3.Request.Builder().url("http://localhost/users/me").build())
             .build())
+    }
     override suspend fun forgotPassword(body: ForgotPasswordRequest): Response<Unit> =
         Response.success(null)
     override suspend fun resetPassword(body: ResetPasswordRequest): Response<Unit> =
@@ -236,7 +246,9 @@ class ProfileViewModelTest {
     @Test
     fun deleteAccount_success_clearsSessionAndCallsOnDeleted() = runTest {
         val store = MemTokenStore(displayName = "Alice")
-        val vm = ProfileViewModel(store, SessionManager(FakeAuthApi(), store), FakeIdentificationApi())
+        var purgedAccount: String? = null
+        val session = SessionManager(FakeAuthApi(), store, SessionDataCleaner { purgedAccount = it })
+        val vm = ProfileViewModel(store, session, FakeIdentificationApi())
         advanceUntilIdle()
 
         var deleted = false
@@ -245,7 +257,45 @@ class ProfileViewModelTest {
 
         assertTrue(deleted)
         assertTrue(store.cleared)
+        assertEquals(USER.id, purgedAccount)
         assertEquals(null, vm.state.value.deleteError)
+    }
+
+    @Test
+    fun deleteAccount_ignoresAnOpenProfileAfterAccountSwitch() = runTest {
+        val store = MemTokenStore(displayName = "Alice")
+        val api = FakeAuthApi()
+        var purgedAccount: String? = null
+        val vm = ProfileViewModel(store, SessionManager(api, store, SessionDataCleaner { purgedAccount = it }), FakeIdentificationApi())
+        advanceUntilIdle()
+
+        store.saveUserId("u2")
+        vm.deleteAccount("pw") { error("Aucun compte ne doit être supprimé.") }
+        advanceUntilIdle()
+
+        assertEquals(0, api.deletionRequests)
+        assertEquals(null, purgedAccount)
+        assertEquals("u2", store.userId())
+        assertFalse(store.cleared)
+        assertEquals("La session a changé. Reconnectez-vous au compte à supprimer.", vm.state.value.deleteError)
+    }
+
+    @Test
+    fun deleteAccount_requiresTheServerToConfirmTheDisplayedAccount() = runTest {
+        val store = MemTokenStore(displayName = "Alice")
+        val api = FakeAuthApi()
+        val session = SessionManager(api, store, SessionDataCleaner { error("La purge doit rester inactive.") })
+        val vm = ProfileViewModel(store, session, FakeIdentificationApi())
+        advanceUntilIdle()
+
+        api.currentUser = USER.copy(id = "u2")
+        vm.deleteAccount("pw") { error("Aucun compte ne doit être supprimé.") }
+        advanceUntilIdle()
+
+        assertEquals(0, api.deletionRequests)
+        assertEquals(USER.id, store.userId())
+        assertFalse(store.cleared)
+        assertEquals("La session a changé. Reconnectez-vous au compte à supprimer.", vm.state.value.deleteError)
     }
 
     @Test
@@ -289,7 +339,9 @@ class ProfileViewModelTest {
     @Test
     fun deleteAccount_wrongPassword_setsErrorAndKeepsSession() = runTest {
         val store = MemTokenStore(displayName = "Alice")
-        val vm = ProfileViewModel(store, SessionManager(FakeAuthApi(deleteStatus = 401), store), FakeIdentificationApi())
+        var purgedAccount: String? = null
+        val session = SessionManager(FakeAuthApi(deleteStatus = 401), store, SessionDataCleaner { purgedAccount = it })
+        val vm = ProfileViewModel(store, session, FakeIdentificationApi())
         advanceUntilIdle()
         // Le refresh initial appelle clear() ? non : seul deleteAccount le fait.
         val clearedBefore = store.cleared
@@ -299,6 +351,7 @@ class ProfileViewModelTest {
         advanceUntilIdle()
 
         assertFalse(deleted)
+        assertEquals(null, purgedAccount)
         assertEquals(clearedBefore, store.cleared)
         assertEquals("Mot de passe incorrect.", vm.state.value.deleteError)
         assertFalse(vm.state.value.deleting)

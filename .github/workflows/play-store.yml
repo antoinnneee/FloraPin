@@ -103,7 +103,6 @@ jobs:
         env:
           WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           PLAY_SERVICE_ACCOUNT: ${{ vars.GCP_PLAY_PUBLISHER_SERVICE_ACCOUNT }}
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           MAPTILER_API_KEY: ${{ secrets.MAPTILER_API_KEY }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -114,7 +113,7 @@ jobs:
           set -euo pipefail
 
           for variable in \
-            WIF_PROVIDER PLAY_SERVICE_ACCOUNT GOOGLE_SERVICES_JSON_BASE64 \
+            WIF_PROVIDER PLAY_SERVICE_ACCOUNT \
             MAPTILER_API_KEY RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD \
             RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
             if [[ -z "${!variable:-}" ]]; then
@@ -132,7 +131,6 @@ jobs:
 
       - name: Restaurer les fichiers de build protégés
         env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -141,10 +139,8 @@ jobs:
           set -euo pipefail
           umask 077
 
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > play-upload-keystore.jks
 
-          jq empty app/google-services.json
           keytool -list \
             -keystore play-upload-keystore.jks \
             -storepass "$RELEASE_STORE_PASSWORD" \
@@ -234,4 +230,4 @@ jobs:
       - name: Supprimer les identifiants temporaires
         if: always()
         shell: bash
-        run: rm -f play-upload-keystore.jks app/google-services.json gha-creds-*.json
+        run: rm -f play-upload-keystore.jks gha-creds-*.json

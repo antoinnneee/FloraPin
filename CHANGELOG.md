@@ -17,6 +17,9 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Corrigé
+- **Image MinIO du déploiement et des tests d’intégration.** Récupération depuis un miroir public avec le même SHA-256 multiarchitecture que l’image en service, après le retrait de l’image Docker Hub.
+
 ## [1.26.0] — 2026-12-10
 
 ### Ajouté

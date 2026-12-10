@@ -42,7 +42,9 @@ describe('FloraPin API (e2e)', () => {
       )
       .start();
 
-    minio = await new GenericContainer('minio/minio:latest')
+    minio = await new GenericContainer(
+      'public.ecr.aws/y9w4h2u9/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e',
+    )
       .withEnvironment({
         MINIO_ROOT_USER: 'florapin',
         MINIO_ROOT_PASSWORD: 'florapin-secret',

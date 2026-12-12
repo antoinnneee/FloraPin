@@ -3,9 +3,9 @@
 Ce que l'application vous apporte de nouveau, version après version — sans jargon.
 
 > ⚠️ **Règle d'ajout (pour l'équipe, masquée sur le site).** Ce fichier est le
-> changelog **public**, affiché sur la page « Nouveautés » de florapin.fr. À
-> chaque modification, on écrit **deux entrées** : le détail technique dans
-> `CHANGELOG.md`, et ici un résumé **compréhensible par tout le monde**.
+> changelog **public**, affiché sur la page « Nouveautés » de florapin.fr.
+> Consigner chaque modification dans `CHANGELOG.md`. Ajouter ici un résumé
+> **compréhensible par tout le monde** uniquement pour les changements visibles.
 > - Une phrase par nouveauté, à la place de l'utilisateur : ce qu'il peut faire,
 >   pas comment c'est codé.
 > - Jamais de nom de fichier, de classe, d'endpoint, de table ni de numéro de

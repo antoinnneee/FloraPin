@@ -1,6 +1,6 @@
 #!/bin/bash
 # Déploiement de FloraPin sur un VPS Docker.
-# Même pattern que meowtrack/deploy.sh : connexion SSH multiplexée (un seul
+# Connexion SSH multiplexée (un seul
 # prompt de mot de passe via sshpass) puis copie des sources et reconstruction
 # de la stack docker compose.
 #
@@ -19,10 +19,7 @@
 # buildé en local (ni Node, ni npm requis sur le poste) — ce qui évite les
 # soucis de build sur un FS Windows monté dans WSL (verrou esbuild.exe, EPERM).
 #
-# Différences avec meowtrack (qui copie des .js + npm install + systemctl) :
-#   - On synchronise des ARBORESCENCES via rsync (au lieu de scp fichier/fichier).
-#   - Le redémarrage passe par `docker compose` (au lieu de systemctl).
-#   - Le .env (secrets) n'est JAMAIS copié : il doit déjà exister sur le VPS.
+# Le .env (secrets) n'est jamais copié. Il doit déjà exister sur le VPS.
 echo "Déploiement de FloraPin..."
 
 # Se placer dans le dossier du script (deploy/) quel que soit le CWD d'appel.

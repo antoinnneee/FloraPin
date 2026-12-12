@@ -1,7 +1,6 @@
 #!/bin/bash
 # install-service.sh — bootstrap FloraPin sur le VPS (à lancer UNE FOIS).
-# Équivalent de meowtrack/install-service.sh, mais adapté à une stack DOCKER :
-# il n'y a pas de process Node à superviser — c'est `docker compose` qui gère
+# Docker Compose gère
 # db (PostGIS) + minio + api (NestJS) + proxy (Caddy). Ce script :
 #   1. installe Docker + le plugin compose s'ils manquent ;
 #   2. prépare deploy/.env (copie depuis .env.example si absent) ;

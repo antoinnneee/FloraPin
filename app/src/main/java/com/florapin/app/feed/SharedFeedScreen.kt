@@ -1,9 +1,7 @@
 ﻿package com.florapin.app.feed
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,12 +18,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -36,13 +34,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -74,12 +72,15 @@ import com.florapin.app.data.SavedFlowerEntity
 import com.florapin.app.data.imageModel
 import com.florapin.app.detail.CommentsBottomSheet
 import com.florapin.app.geo.PlaceNameResolver
+import com.florapin.app.identify.IdentifyScreen
 import com.florapin.app.likes.LikeButton
 import com.florapin.app.moderation.ReportDialog
 import com.florapin.app.network.dto.fullPhotoUrls
 import com.florapin.app.network.dto.previewPhotoUrls
 import com.florapin.app.notifications.NotificationBell
+import com.florapin.app.ui.components.BotanicalIcon
 import com.florapin.app.ui.components.EmptyState
+import com.florapin.app.ui.components.FloraAvatar
 import com.florapin.app.ui.components.NetworkErrorState
 import com.florapin.app.ui.components.PhotoCarousel
 import com.florapin.app.ui.layout.bottomBarScrollClearance
@@ -90,9 +91,71 @@ import com.florapin.app.ui.layout.topBarHeight
 fun SharedFeedScreen(
     onOpenNotifications: () -> Unit,
     onOpenMap: () -> Unit,
-    onOpenFriends: () -> Unit,
+    identification: Boolean,
+    identifyBadge: Int,
+    onTabChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onOpenProfile: (String) -> Unit = {},
+) {
+    val feedState = rememberSaveableStateHolder()
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                expandedHeight = topBarHeight,
+                title = { Text("Partagées", color = MaterialTheme.colorScheme.primary) },
+                actions = {
+                    IconButton(onClick = onOpenMap) {
+                        BotanicalIcon(R.drawable.ic_map_botanical, "Ouvrir la carte")
+                    }
+                    NotificationBell(onOpen = onOpenNotifications, modifier = Modifier.padding(end = 8.dp))
+                },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            SharedTabs(identification, identifyBadge, onTabChange)
+            // Le fil n'est chargé et marqué vu qu'une fois réellement ouvert.
+            if (identification) {
+                IdentifyScreen(
+                    onBack = null,
+                    onOpenProfile = onOpenProfile,
+                    modifier = Modifier.padding(bottom = bottomBarScrollClearance),
+                )
+            } else {
+                feedState.SaveableStateProvider("feed") {
+                    SharedPhotos(onOpenProfile)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SharedTabs(identification: Boolean, identifyBadge: Int, onTabChange: (Boolean) -> Unit) {
+    TabRow(selectedTabIndex = if (identification) 1 else 0) {
+        Tab(selected = !identification, onClick = { onTabChange(false) }, text = { Text("Fil") })
+        Tab(
+            selected = identification,
+            onClick = { onTabChange(true) },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Identification")
+                    if (!identification && identifyBadge > 0) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                            Text(if (identifyBadge > 99) "99+" else identifyBadge.toString())
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SharedPhotos(
+    onOpenProfile: (String) -> Unit,
     viewModel: SharedFeedViewModel = viewModel(
         factory = SharedFeedViewModel.factory(androidx.compose.ui.platform.LocalContext.current),
     ),
@@ -154,194 +217,156 @@ fun SharedFeedScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                expandedHeight = topBarHeight,
-                title = {
-                    Text(
-                        text = "Partag\u00E9es",
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                actions = {
-                    Row(
-                        modifier = Modifier.padding(end = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SharedHeaderAction(
-                            icon = R.drawable.ic_nav_map,
-                            contentDescription = "Ouvrir la carte",
-                            onClick = onOpenMap,
-                        )
-                        SharedHeaderAction(
-                            icon = R.drawable.ic_friends_botanical,
-                            contentDescription = "Amis",
-                            onClick = onOpenFriends,
-                        )
-                        NotificationBell(
-                            onOpen = onOpenNotifications,
-                            modifier = Modifier.sharedHeaderUtilitySurface(),
-                        )
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = { if (!state.showSelectionOnly) viewModel.refresh() },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            if (!state.showSelectionOnly && !state.loading && state.items.isEmpty()) {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    item {
-                        Box(modifier = Modifier.fillParentMaxSize()) {
-                            val error = state.error
-                            if (error != null) {
-                                NetworkErrorState(
-                                    info = error,
-                                    onRetry = { viewModel.load() },
-                                )
-                            } else {
-                                EmptyState(
-                                    title = "Rien de partag\u00E9",
-                                    message = "Aucune fleur partag\u00E9e avec vous pour l'instant.",
-                                )
-                            }
-                        }
-                    }
-                }
-                return@PullToRefreshBox
-            }
-
-            val listState = rememberLazyStaggeredGridState()
-            val rows = remember(state.items) { groupFeed(state.items) }
-            val separatorRow = remember(rows, state.newSeparatorIndex) {
-                separatorRowIndex(state.items, rows, state.newSeparatorIndex)
-            }
-            val expandedBatches = remember { mutableStateListOf<String>() }
-
-            val shouldLoadMore by remember {
-                derivedStateOf {
-                    val info = listState.layoutInfo
-                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
-                }
-            }
-            LaunchedEffect(shouldLoadMore, state.items.size, state.showSelectionOnly) {
-                if (shouldLoadMore && !state.showSelectionOnly) viewModel.loadMore()
-            }
-
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(2),
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    top = 12.dp,
-                    end = 12.dp,
-                    bottom = bottomBarScrollClearance + 12.dp,
-                ),
-                verticalItemSpacing = 12.dp,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "filter-bar", span = StaggeredGridItemSpan.FullLine) {
-                    FeedFilterBar(
-                        sort = state.sort,
-                        onSelectSort = viewModel::setSort,
-                        selectionOnly = state.showSelectionOnly,
-                        onToggleSelection = viewModel::setShowSelectionOnly,
-                        savedCount = state.saved.size,
-                    )
-                }
-                if (state.showSelectionOnly) {
-                    if (state.saved.isEmpty()) {
-                        item(key = "selection-empty", span = StaggeredGridItemSpan.FullLine) {
+    PullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = { if (!state.showSelectionOnly) viewModel.refresh() },
+        modifier = Modifier
+            .fillMaxSize(),
+    ) {
+        if (!state.showSelectionOnly && !state.loading && state.items.isEmpty() && state.saved.isEmpty()) {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item {
+                    Box(modifier = Modifier.fillParentMaxSize()) {
+                        val error = state.error
+                        if (error != null) {
+                            NetworkErrorState(
+                                info = error,
+                                onRetry = { viewModel.load() },
+                            )
+                        } else {
                             EmptyState(
-                                title = "S\u00E9lection vide",
-                                message = "Enregistrez une fleur d'ami avec \u2B50 " +
-                                    "pour la retrouver ici, m\u00EAme hors ligne.",
-                            )
-                        }
-                    } else {
-                        items(
-                            state.saved,
-                            key = { "saved:${it.serverId}" },
-                            span = { StaggeredGridItemSpan.FullLine },
-                        ) { saved ->
-                            SavedFlowerCard(
-                                saved = saved,
-                                onRemove = { viewModel.removeSaved(saved.serverId) },
+                                title = "Rien de partag\u00E9",
+                                message = "Aucune fleur partag\u00E9e avec vous pour l'instant.",
                             )
                         }
                     }
-                    return@LazyVerticalStaggeredGrid
                 }
-                rows.forEachIndexed { index, row ->
-                    if (index == separatorRow) {
-                        item(key = "new-separator", span = StaggeredGridItemSpan.FullLine) {
-                            NewSinceLastVisitSeparator()
-                        }
+            }
+            return@PullToRefreshBox
+        }
+
+        val listState = rememberLazyStaggeredGridState()
+        val rows = remember(state.items) { groupFeed(state.items) }
+        val separatorRow = remember(rows, state.newSeparatorIndex) {
+            separatorRowIndex(state.items, rows, state.newSeparatorIndex)
+        }
+        val expandedBatches = remember { mutableStateListOf<String>() }
+
+        val shouldLoadMore by remember {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+            }
+        }
+        LaunchedEffect(shouldLoadMore, state.items.size, state.showSelectionOnly) {
+            if (shouldLoadMore && !state.showSelectionOnly) viewModel.loadMore()
+        }
+
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(2),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                top = 12.dp,
+                end = 12.dp,
+                bottom = bottomBarScrollClearance + 12.dp,
+            ),
+            verticalItemSpacing = 12.dp,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "filter-bar", span = StaggeredGridItemSpan.FullLine) {
+                FeedFilterBar(
+                    sort = state.sort,
+                    onSelectSort = viewModel::setSort,
+                    selectionOnly = state.showSelectionOnly,
+                    onToggleSelection = viewModel::setShowSelectionOnly,
+                    savedCount = state.saved.size,
+                )
+            }
+            if (state.showSelectionOnly) {
+                if (state.saved.isEmpty()) {
+                    item(key = "selection-empty", span = StaggeredGridItemSpan.FullLine) {
+                        EmptyState(
+                            title = "S\u00E9lection vide",
+                            message = "Enregistrez une fleur d'ami avec \u2B50 " +
+                                "pour la retrouver ici, m\u00EAme hors ligne.",
+                        )
                     }
-                    when (row) {
-                        is FeedRow.Single -> item(key = row.key) {
-                            SharedFlowerCard(
-                                item = row.item,
-                                saved = row.item.flower.id in state.savedIds,
-                                onToggleSave = { viewModel.toggleSaved(row.item) },
-                                onToggleLike = { viewModel.toggleLike(row.item.flower.id) },
-                                onReact = { code -> viewModel.react(row.item.flower.id, code) },
-                                onComment = { commentsFor = row.item.flower.id },
-                                onOpenProfile = { onOpenProfile(row.item.flower.ownerId) },
-                                onReport = { reportTarget = row.item },
-                                onBlockOwner = { blockTarget = row.item },
+                } else {
+                    items(
+                        state.saved,
+                        key = { "saved:${it.serverId}" },
+                        span = { StaggeredGridItemSpan.FullLine },
+                    ) { saved ->
+                        SavedFlowerCard(
+                            saved = saved,
+                            onRemove = { viewModel.removeSaved(saved.serverId) },
+                        )
+                    }
+                }
+                return@LazyVerticalStaggeredGrid
+            }
+            rows.forEachIndexed { index, row ->
+                if (index == separatorRow) {
+                    item(key = "new-separator", span = StaggeredGridItemSpan.FullLine) {
+                        NewSinceLastVisitSeparator()
+                    }
+                }
+                when (row) {
+                    is FeedRow.Single -> item(key = row.key) {
+                        SharedFlowerCard(
+                            item = row.item,
+                            saved = row.item.flower.id in state.savedIds,
+                            onToggleSave = { viewModel.toggleSaved(row.item) },
+                            onToggleLike = { viewModel.toggleLike(row.item.flower.id) },
+                            onReact = { code -> viewModel.react(row.item.flower.id, code) },
+                            onComment = { commentsFor = row.item.flower.id },
+                            onOpenProfile = { onOpenProfile(row.item.flower.ownerId) },
+                            onReport = { reportTarget = row.item },
+                            onBlockOwner = { blockTarget = row.item },
+                        )
+                    }
+                    is FeedRow.Batch -> item(key = row.key, span = StaggeredGridItemSpan.FullLine) {
+                        val expanded = row.key in expandedBatches
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BatchHeaderCard(
+                                row = row,
+                                expanded = expanded,
+                                onToggle = {
+                                    if (expanded) expandedBatches.remove(row.key)
+                                    else expandedBatches.add(row.key)
+                                },
                             )
-                        }
-                        is FeedRow.Batch -> item(key = row.key, span = StaggeredGridItemSpan.FullLine) {
-                            val expanded = row.key in expandedBatches
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                BatchHeaderCard(
-                                    row = row,
-                                    expanded = expanded,
-                                    onToggle = {
-                                        if (expanded) expandedBatches.remove(row.key)
-                                        else expandedBatches.add(row.key)
-                                    },
-                                )
-                                if (expanded) {
-                                    row.items.forEach { batchItem ->
-                                        SharedFlowerCard(
-                                            item = batchItem,
-                                            saved = batchItem.flower.id in state.savedIds,
-                                            onToggleSave = { viewModel.toggleSaved(batchItem) },
-                                            onToggleLike = { viewModel.toggleLike(batchItem.flower.id) },
-                                            onReact = { code -> viewModel.react(batchItem.flower.id, code) },
-                                            onComment = { commentsFor = batchItem.flower.id },
-                                            onOpenProfile = { onOpenProfile(batchItem.flower.ownerId) },
-                                            onReport = { reportTarget = batchItem },
-                                            onBlockOwner = { blockTarget = batchItem },
-                                        )
-                                    }
+                            if (expanded) {
+                                row.items.forEach { batchItem ->
+                                    SharedFlowerCard(
+                                        item = batchItem,
+                                        saved = batchItem.flower.id in state.savedIds,
+                                        onToggleSave = { viewModel.toggleSaved(batchItem) },
+                                        onToggleLike = { viewModel.toggleLike(batchItem.flower.id) },
+                                        onReact = { code -> viewModel.react(batchItem.flower.id, code) },
+                                        onComment = { commentsFor = batchItem.flower.id },
+                                        onOpenProfile = { onOpenProfile(batchItem.flower.ownerId) },
+                                        onReport = { reportTarget = batchItem },
+                                        onBlockOwner = { blockTarget = batchItem },
+                                    )
                                 }
                             }
                         }
                     }
                 }
-                if (state.loadingMore) {
-                    item(key = "loading-more", span = StaggeredGridItemSpan.FullLine) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator()
-                        }
+            }
+            if (state.loadingMore) {
+                item(key = "loading-more", span = StaggeredGridItemSpan.FullLine) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
                     }
                 }
             }
@@ -350,78 +375,7 @@ fun SharedFeedScreen(
 }
 
 @Composable
-internal fun SharedHeaderAction(
-    icon: Int,
-    contentDescription: String,
-    onClick: () -> Unit,
-    badge: Int = 0,
-    badgeContainerColor: Color? = null,
-    iconSize: Dp = 28.dp,
-) {
-    BadgedBox(
-        badge = {
-            if (badge > 0) {
-                Badge(
-                    containerColor = badgeContainerColor
-                        ?: MaterialTheme.colorScheme.primary,
-                ) {
-                    Text(if (badge > 99) "99+" else "$badge")
-                }
-            }
-        },
-    ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.sharedHeaderUtilitySurface(),
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(iconSize),
-                tint = Color.Unspecified,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Modifier.sharedHeaderUtilitySurface(): Modifier {
-    val shape = RoundedCornerShape(14.dp)
-    return this
-        .size(48.dp)
-        .padding(2.dp)
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SortBar(selected: FeedSort, onSelect: (FeedSort) -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        FeedSort.entries.forEach { sort ->
-            FilterChip(
-                modifier = Modifier.height(32.dp),
-                selected = sort == selected,
-                onClick = { onSelect(sort) },
-                label = {
-                    Text(
-                        text = sort.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FeedFilterBar(
+internal fun FeedFilterBar(
     sort: FeedSort,
     onSelectSort: (FeedSort) -> Unit,
     selectionOnly: Boolean,
@@ -429,28 +383,39 @@ private fun FeedFilterBar(
     savedCount: Int,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!selectionOnly) {
-            SortBar(selected = sort, onSelect = onSelectSort)
+        Box {
+            var expanded by remember { mutableStateOf(false) }
+            if (!selectionOnly) {
+                TextButton(onClick = { expanded = true }) {
+                    Text(sort.label)
+                    Icon(Icons.Outlined.KeyboardArrowDown, "Trier les photos")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    FeedSort.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                expanded = false
+                                onSelectSort(option)
+                            },
+                        )
+                    }
+                }
+            } else {
+                TextButton(onClick = { onToggleSelection(false) }) { Text("Tout le fil") }
+            }
         }
-        FilterChip(
-            modifier = Modifier.height(32.dp),
-            selected = selectionOnly,
-            onClick = { onToggleSelection(!selectionOnly) },
-            label = {
-                Text(
-                    text = if (savedCount > 0) "\u2605 Ma sélection ($savedCount)" else "\u2605 Ma sélection",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            },
-        )
+        TextButton(onClick = { onToggleSelection(!selectionOnly) }) {
+            Icon(if (selectionOnly) Icons.Filled.Star else Icons.Outlined.StarOutline, null)
+            Text(
+                if (selectionOnly) "Ma sélection ($savedCount)" else "Ma sélection",
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
     }
 }
 
@@ -623,139 +588,108 @@ internal fun SharedFlowerCard(
     val flower = item.flower
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Box {
-                PhotoCarousel(
-                    previewModels = flower.previewPhotoUrls(),
-                    fullModels = flower.fullPhotoUrls(),
-                    contentDescription = "Fleur partag\u00E9e",
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.clip(MaterialTheme.shapes.medium)) {
+            PhotoCarousel(
+                previewModels = flower.previewPhotoUrls(),
+                fullModels = flower.fullPhotoUrls(),
+                contentDescription = "Fleur partag\u00E9e",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            )
+            flower.species?.takeIf { it.isNotBlank() }?.let { species ->
+                Text(
+                    text = species,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .aspectRatio(1f),
-                )
-                flower.species?.takeIf { it.isNotBlank() }?.let { species ->
-                    Text(
-                        text = species,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.72f),
-                                    ),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.72f),
                                 ),
-                            )
-                            .padding(
-                                start = 12.dp,
-                                top = 28.dp,
-                                end = 12.dp,
-                                bottom = 10.dp,
                             ),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        )
+                        .padding(
+                            start = 12.dp,
+                            top = 28.dp,
+                            end = 12.dp,
+                            bottom = 10.dp,
+                        ),
+                )
+            }
+            Box(Modifier.align(Alignment.TopStart).padding(4.dp)) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(40.dp).background(Color.Black.copy(alpha = 0.34f), CircleShape),
                 ) {
-                    LikeButton(
-                        myReaction = flower.myReaction,
-                        count = flower.likeCount,
-                        onToggle = onToggleLike,
-                        onReact = onReact,
-                        showCount = false,
+                    Icon(Icons.Filled.MoreVert, "Signaler ou bloquer", tint = Color.White)
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Signaler cette publication") },
+                        onClick = {
+                            menuExpanded = false
+                            onReport()
+                        },
                     )
-                    SaveButton(
-                        saved = saved,
-                        onClick = onToggleSave,
-                        photoOverlay = true,
+                    DropdownMenuItem(
+                        text = { Text("Bloquer cet utilisateur", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onBlockOwner()
+                        },
                     )
                 }
             }
-            Column(
-                modifier = Modifier.padding(
-                    start = 12.dp,
-                    top = 12.dp,
-                    end = 12.dp,
-                    bottom = 4.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                SaveButton(saved = saved, onClick = onToggleSave, photoOverlay = true)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f).clickable(onClick = onOpenProfile).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        item.ownerName?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(onClick = onOpenProfile),
-                            )
-                        }
-                    }
-                    Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = "Signaler ou bloquer",
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Signaler cette publication") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onReport()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Bloquer cet utilisateur", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onBlockOwner()
-                                },
-                            )
-                        }
-                    }
-                }
-                val lat = flower.latitude
-                val lng = flower.longitude
-                if (lat != null && lng != null) {
-                    SharedLocationText(latitude = lat, longitude = lng)
-                } else {
-                    Text(
-                        text = "\uD83D\uDCCD Sans position",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                TextButton(
-                    onClick = onComment,
-                    modifier = Modifier.height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                ) {
-                    Text(commentButtonLabel(flower.commentCount))
+                FloraAvatar(item.ownerAvatarUrl, flower.ownerId, null, Modifier.size(28.dp))
+                Text(
+                    item.ownerName ?: "Un ami",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LikeButton(
+                myReaction = flower.myReaction,
+                count = flower.likeCount,
+                onToggle = onToggleLike,
+                onReact = onReact,
+                showCount = false,
+                onPhoto = false,
+            )
+            IconButton(onClick = onComment, modifier = Modifier.size(40.dp)) {
+                BadgedBox(badge = {
+                    if (flower.commentCount > 0) Badge { Text(flower.commentCount.toString()) }
+                }) {
+                    Icon(Icons.Outlined.ChatBubbleOutline, commentButtonLabel(flower.commentCount), Modifier.size(21.dp))
                 }
             }
+        }
+        if (flower.latitude != null && flower.longitude != null) {
+            SharedLocationText(latitude = flower.latitude, longitude = flower.longitude)
         }
     }
 }

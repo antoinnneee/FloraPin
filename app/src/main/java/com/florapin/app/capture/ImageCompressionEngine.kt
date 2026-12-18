@@ -114,6 +114,47 @@ internal fun compressImageVariants(
     }
 }
 
+internal fun decodePhoto(source: File, maxEdge: Int, pixelBudget: Long): Bitmap {
+    val bounds = readBounds(source)
+    val dimensions = ImageDimensions(bounds.outWidth, bounds.outHeight)
+    val orientation = readOrientation(source)
+    val options = BitmapFactory.Options().apply {
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inSampleSize = dimensions.sampleSize(
+            maxEdge, pixelBudget,
+            needsOrientation = !orientation.isIdentity,
+        )
+    }
+    val bitmap = checkNotNull(BitmapFactory.decodeFile(source.absolutePath, options))
+    try {
+        val target = ImageDimensions(bitmap.width, bitmap.height).fitInside(maxEdge)
+        orientation.preScale(target.width.toFloat() / bitmap.width, target.height.toFloat() / bitmap.height)
+        if (orientation.isIdentity) return bitmap
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, orientation, true)
+            .also { if (it !== bitmap) bitmap.recycle() }
+    } catch (error: Throwable) {
+        bitmap.recycle()
+        throw error
+    }
+}
+
+/** Variantes préparées dans le dossier temporaire de l’éditeur, sans JPEG intermédiaire. */
+internal fun encodeEditedPhoto(bitmap: Bitmap, full: File, profile: ImageEncodingProfile): CompressedImageVariants {
+    val thumb = PhotoStorage.thumbnailFileFor(full)
+    encodeWebp(bitmap, full, profile.webpQuality)
+    val edge = ImageCompressionEngine.THUMBNAIL_MAX_EDGE
+    val size = ImageDimensions(bitmap.width, bitmap.height).fitInside(edge)
+    val small = Bitmap.createScaledBitmap(bitmap, size.width, size.height, true)
+    try {
+        encodeWebp(small, thumb, ImageCompressionEngine.THUMBNAIL_QUALITY)
+    } finally {
+        if (small !== bitmap) small.recycle()
+    }
+    checkWebpBounds(full, profile.maxEdge)
+    checkWebpBounds(thumb, edge)
+    return CompressedImageVariants(full, thumb)
+}
+
 private fun encodeVariant(
     source: File,
     target: File,

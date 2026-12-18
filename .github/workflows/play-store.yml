@@ -1,4 +1,5 @@
 name: Publish Play Store
+run-name: Play ${{ inputs.track }} ${{ inputs.status }} ${{ inputs.release_tag }}
 
 on:
   workflow_dispatch:

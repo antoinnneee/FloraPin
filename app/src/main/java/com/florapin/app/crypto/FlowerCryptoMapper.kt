@@ -120,6 +120,7 @@ object FlowerCryptoMapper {
             notes = meta?.notes ?: dto.notes,
             species = meta?.species ?: dto.species,
             tags = meta?.tags ?: dto.tags,
+            metadataDecrypted = meta != null,
             latitude = gps?.latitude ?: dto.latitude,
             longitude = gps?.longitude ?: dto.longitude,
             accuracyM = gps?.accuracyM ?: dto.accuracyM,

@@ -56,16 +56,12 @@ interface FlowerDao {
     )
     suspend fun recentActive(limit: Int): List<FlowerEntity>
 
-    /**
-     * Cherche une capture locale (image présente, non supprimée) à la date de
-     * capture donnée. Sert à détecter, au pull, qu'une fleur distante « inconnue »
-     * fait en réalité doublon avec une de nos fleurs déjà synchronisée.
-     */
+    /** Relance indépendante du curseur des changements serveur. */
     @Query(
-        "SELECT * FROM flowers WHERE createdAt = :createdAt AND imagePath != '' " +
-            "AND deletedAt IS NULL AND sharedAlbumCopy = 0 LIMIT 1",
+        "SELECT serverId FROM flowers WHERE mediaPendingDownload = 1 AND serverId IS NOT NULL " +
+            "AND syncState = 'SYNCED' AND deletedAt IS NULL AND sharedAlbumCopy = 0",
     )
-    suspend fun findLocalTwin(createdAt: Long): FlowerEntity?
+    suspend fun pendingDownloads(): List<String>
 
     /** Flux d'une fleur non supprimée (émet null si supprimée/inexistante). */
     @Query("SELECT * FROM flowers WHERE id = :id AND deletedAt IS NULL")

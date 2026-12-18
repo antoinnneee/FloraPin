@@ -140,6 +140,26 @@ class PhotoSyncEngineTest {
     }
 
     @Test
+    fun reconcile_refreshesSecondaryImageWithoutOverwritingPendingEdit() = runBlocking {
+        val dao = MemPhotoDao()
+        val repo = PhotoRepository(dao) { 100L }
+        val loads = mutableListOf<String>()
+        val engine = PhotoSyncEngine(repo, FakePhotosApi(), { _, _, _ -> }, { _, url ->
+            loads.add(url)
+            "/$url"
+        })
+        val first = PhotoDto("photo", "one", position = 1, isCover = false)
+        engine.reconcile(5L, listOf(first))
+        engine.reconcile(5L, listOf(first.copy(url = "two")))
+        val edited = dao.forFlower(5L).single()
+        assertEquals("/two", edited.imagePath)
+        repo.update(edited.copy(imagePath = "/edit", imagePendingUpload = true))
+        engine.reconcile(5L, listOf(first.copy(url = "three")))
+        assertEquals("/edit", dao.forFlower(5L).single().imagePath)
+        assertEquals(listOf("one", "two"), loads)
+    }
+
+    @Test
     fun reconcile_removesSyncedPhotoAbsentFromServer() = runBlocking {
         val dao = MemPhotoDao()
         val repo = PhotoRepository(dao) { 100L }

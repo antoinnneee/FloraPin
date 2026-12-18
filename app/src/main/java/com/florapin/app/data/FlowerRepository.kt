@@ -254,9 +254,7 @@ class FlowerRepository(private val dao: FlowerDao) {
     /** Toutes les fleurs actives (dump de sauvegarde locale — export/import ZIP). */
     suspend fun allForBackup(): List<FlowerEntity> = dao.allActive()
 
-    /** Capture locale (image présente) à une date de capture donnée, ou null. */
-    suspend fun findLocalTwin(createdAt: Long): FlowerEntity? =
-        dao.findLocalTwin(createdAt)
+    suspend fun pendingDownloads(): List<String> = dao.pendingDownloads()
 
     /** Insère une fleur distante reçue par sync (autre appareil). */
     suspend fun insert(flower: FlowerEntity): Long = dao.insert(flower)

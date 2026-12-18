@@ -20,7 +20,7 @@ navigationCompose = "2.8.5"
 
 # Caméra & images
 camerax = "1.4.1"
-litert = "1.4.2"
+onnxruntime = "1.23.2"
 coil = "2.7.0"
 # QR codes (génération + décodage, pur Java, hors-ligne)
 zxing = "3.5.3"
@@ -42,7 +42,7 @@ workManager = "2.11.2"
 # Test
 junit = "4.13.2"
 androidxJunit = "1.2.1"
-espressoCore = "3.6.1"
+espressoCore = "3.7.0"
 coroutinesTest = "1.8.1"
 
 [libraries]
@@ -70,7 +70,7 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
-litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+onnxruntime = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 # Coil — chargement d'images dans Compose
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }

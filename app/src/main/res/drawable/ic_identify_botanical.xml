@@ -8,13 +8,13 @@
     <path
         android:fillColor="#00000000"
         android:pathData="M10.2,3.2A7,7 0,1 0,10.2 17.2A7,7 0,1 0,10.2 3.2Z"
-        android:strokeColor="#386A53"
+        android:strokeColor="@color/botanical_stroke"
         android:strokeLineCap="round"
         android:strokeWidth="1.9" />
     <path
         android:fillColor="#00000000"
         android:pathData="M15.2,15.2L21,21"
-        android:strokeColor="#386A53"
+        android:strokeColor="@color/botanical_stroke"
         android:strokeLineCap="round"
         android:strokeWidth="2.3" />
     <!-- Petite fleur observée dans la loupe. -->

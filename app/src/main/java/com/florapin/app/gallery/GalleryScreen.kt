@@ -20,32 +20,35 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -54,6 +57,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,10 +70,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,7 +85,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,21 +93,22 @@ import coil.compose.AsyncImage
 import com.florapin.app.R
 import com.florapin.app.albums.AddToAlbumSheet
 import com.florapin.app.data.FlowerEntity
-import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.data.SyncState
 import com.florapin.app.data.thumbnailModel
 import com.florapin.app.notifications.NotificationBell
+import com.florapin.app.ui.components.BotanicalIcon
 import com.florapin.app.ui.components.EmptyState
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
+import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.ui.layout.isLandscape
 import com.florapin.app.ui.layout.topBarHeight
 import com.florapin.app.ui.transition.FloraSharedScope
 import com.florapin.app.ui.transition.sharedFlowerImage
 import com.florapin.app.util.formatCaptureDate
 import com.florapin.app.util.formatMonthLabel
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * Galerie des fleurs capturées (NODE-9) : grille de vignettes, ou message si
@@ -113,7 +120,8 @@ import kotlin.math.roundToInt
 fun GalleryScreen(
     onCapture: () -> Unit,
     onFlowerClick: (Long) -> Unit,
-    onOpenFriends: () -> Unit,
+    identifyBadge: Int,
+    onRefreshOverview: () -> Unit,
     onOpenIdentify: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenMap: () -> Unit,
@@ -127,12 +135,11 @@ fun GalleryScreen(
     sharedScope: FloraSharedScope? = null,
     viewModel: GalleryViewModel = viewModel(),
 ) {
+    val restore by viewModel.restore.collectAsStateWithLifecycle(initialValue = null)
     val flowers by viewModel.flowers.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
-    val identifyBadge by viewModel.identifyBadge.collectAsStateWithLifecycle()
-    val friendsBadge by viewModel.friendsBadge.collectAsStateWithLifecycle()
     val unreadCommentFlowerIds by viewModel.unreadCommentFlowerIds.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val syncEnabled by viewModel.syncEnabled.collectAsStateWithLifecycle()
@@ -146,8 +153,6 @@ fun GalleryScreen(
     var showAddToAlbum by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    // Recalcule les badges à l'affichage de la galerie (lancement + retour depuis
-    // les écrans « à identifier » / amis, qui auront marqué leurs demandes vues).
     LaunchedEffect(Unit) { viewModel.refreshBadges() }
 
     // Snackbar « Fleur supprimée / Annuler » (TÂCHE 6.13). La fleur est déjà
@@ -190,52 +195,9 @@ fun GalleryScreen(
                     onDelete = { showDeleteConfirm = true },
                 )
             } else {
-                TopAppBar(
-                    expandedHeight = topBarHeight,
-                    title = {
-                        Row(
-                            modifier = Modifier.offset(x = (-12).dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.logo_florapin),
-                                contentDescription = null,
-                                modifier = Modifier.size(if (landscape) 44.dp else 56.dp),
-                            )
-                            Text(
-                                text = "FloraPin",
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                    actions = {
-                        // Topbar allégée : accès à la carte, invitations d'amis et
-                        // cloche du centre de notifications (TÂCHE 2.7). Le tri est
-                        // descendu dans la vue, les albums dans la barre du bas.
-                        Row(
-                            modifier = Modifier.padding(end = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BadgedIconAction(
-                                icon = R.drawable.ic_nav_map,
-                                contentDescription = "Ouvrir la carte",
-                                badge = 0,
-                                onClick = onOpenMap,
-                            )
-                            BadgedIconAction(
-                                icon = R.drawable.ic_friends_botanical,
-                                contentDescription = "Amis",
-                                badge = friendsBadge,
-                                onClick = onOpenFriends,
-                            )
-                            NotificationBell(
-                                onOpen = onOpenNotifications,
-                                modifier = Modifier.headerUtilitySurface(),
-                            )
-                        }
-                    },
-                )
+                GalleryHeader(onOpenMap) {
+                    NotificationBell(onOpen = onOpenNotifications, modifier = Modifier.padding(end = 8.dp))
+                }
             }
         },
     ) { innerPadding ->
@@ -244,12 +206,37 @@ fun GalleryScreen(
         val grouped = sort == GallerySort.DATE_DESC || sort == GallerySort.DATE_ASC
         val rows = remember(flowers, grouped) {
             if (grouped) {
-                flowers.groupedByMonth()
+                // Le mois courant reste visible avec la loupe au-dessus de la grille.
+                flowers.groupedByMonth().drop(1)
             } else {
                 flowers.map { GalleryRow.Flower(it, "") }
             }
         }
         val gridState = rememberLazyGridState()
+        val listState = rememberLazyListState()
+        val title by remember(rows, grouped, isListView) {
+            derivedStateOf {
+                val index = if (isListView) listState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+                when {
+                    !grouped -> "Par espèce"
+                    rows.isEmpty() -> "Mes photos"
+                    else -> rows.getOrNull(index)?.monthLabel() ?: rows.first().monthLabel()
+                }
+            }
+        }
+        val controls = @Composable {
+            GalleryControls(
+                label = title,
+                query = query,
+                onQueryChange = viewModel::setQuery,
+                sort = sort,
+                onSort = viewModel::setSort,
+                mode = displayMode,
+                onMode = viewModel::setDisplayMode,
+                identifyBadge = identifyBadge,
+                onOpenIdentify = onOpenIdentify,
+            )
+        }
         val gallerySpacing = if (landscape) 8.dp else 12.dp
         val scrollBottomPadding = bottomBarScrollClearance + gallerySpacing
         val onGalleryFlowerClick: (FlowerEntity) -> Unit = { flower ->
@@ -262,138 +249,168 @@ fun GalleryScreen(
         }
 
         val galleryPane: @Composable (Modifier) -> Unit = { paneModifier ->
-            // Tirer vers le bas relance une passe de sync (si activée) et rafraîchit
-            // les badges — la grille elle-même vient de Room (déjà à jour), device-first.
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = viewModel::refresh,
-                modifier = paneModifier,
-            ) {
-                when {
-                    flowers.isNotEmpty() -> {
-                        if (isListView) {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    top = 4.dp,
-                                    end = 12.dp,
-                                    bottom = scrollBottomPadding,
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(
-                                    items = rows,
-                                    key = { row ->
+            Column(paneModifier) {
+                restore?.let { progress ->
+                    val done = progress.processed
+                    val total = progress.total
+                    val label = when {
+                        total == 0 -> "Récupération des photos en cours…"
+                        done == total -> "Finalisation de la synchronisation…"
+                        else -> "Récupération des photos · Fleurs traitées : $done/$total"
+                    }
+                    Text(
+                        label,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (done < total) {
+                        LinearProgressIndicator(
+                            progress = { done.toFloat() / total },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+                // Tirer vers le bas relance une passe de sync (si activée) et rafraîchit
+                // les badges — la grille elle-même vient de Room (déjà à jour), device-first.
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = {
+                        viewModel.refresh()
+                        onRefreshOverview()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    when {
+                        flowers.isNotEmpty() -> {
+                            if (isListView) {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        top = 4.dp,
+                                        end = 12.dp,
+                                        bottom = scrollBottomPadding,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(
+                                        items = rows,
+                                        key = { row ->
+                                            when (row) {
+                                                is GalleryRow.MonthHeader -> "month-${row.monthKey}"
+                                                is GalleryRow.Flower -> "flower-${row.flower.id}"
+                                            }
+                                        },
+                                    ) { row ->
                                         when (row) {
-                                            is GalleryRow.MonthHeader -> "month-${row.monthKey}"
-                                            is GalleryRow.Flower -> "flower-${row.flower.id}"
+                                            is GalleryRow.MonthHeader -> MonthHeader(row.label)
+                                            is GalleryRow.Flower -> {
+                                                val flower = row.flower
+                                                FlowerListItem(
+                                                    flower = flower,
+                                                    selected = flower.id in selectedIds,
+                                                    hasUnreadComment = flower.serverId
+                                                        ?.let { it in unreadCommentFlowerIds } == true,
+                                                    syncEnabled = syncEnabled,
+                                                    sharedScope = sharedScope,
+                                                    onClick = { onGalleryFlowerClick(flower) },
+                                                    onLongClick = {
+                                                        viewModel.toggleSelection(flower.id)
+                                                    },
+                                                )
+                                            }
                                         }
+                                    }
+                                }
+                            } else {
+                                LazyVerticalGrid(
+                                    state = gridState,
+                                    columns = if (phonePortrait) {
+                                        GridCells.Fixed(density.phonePortraitColumns)
+                                    } else {
+                                        GridCells.Adaptive(minSize = density.minCellSize)
                                     },
-                                ) { row ->
-                                    when (row) {
-                                        is GalleryRow.MonthHeader -> MonthHeader(row.label)
-                                        is GalleryRow.Flower -> {
-                                            val flower = row.flower
-                                            FlowerListItem(
-                                                flower = flower,
-                                                selected = flower.id in selectedIds,
-                                                hasUnreadComment = flower.serverId
-                                                    ?.let { it in unreadCommentFlowerIds } == true,
-                                                syncEnabled = syncEnabled,
-                                                sharedScope = sharedScope,
-                                                onClick = { onGalleryFlowerClick(flower) },
-                                                onLongClick = {
-                                                    viewModel.toggleSelection(flower.id)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            LazyVerticalGrid(
-                                state = gridState,
-                                columns = if (phonePortrait) {
-                                    GridCells.Fixed(density.phonePortraitColumns)
-                                } else {
-                                    GridCells.Adaptive(minSize = density.minCellSize)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = gallerySpacing,
-                                    top = gallerySpacing,
-                                    end = gallerySpacing,
-                                    bottom = scrollBottomPadding,
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(
-                                    gallerySpacing,
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(
-                                    gallerySpacing,
-                                ),
-                            ) {
-                                rows.forEach { row ->
-                                    when (row) {
-                                        is GalleryRow.MonthHeader -> item(
-                                            key = "month-${row.monthKey}",
-                                            // L'en-tête occupe toute la largeur de la grille.
-                                            span = { GridItemSpan(maxLineSpan) },
-                                        ) {
-                                            MonthHeader(row.label)
-                                        }
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = gallerySpacing,
+                                        top = gallerySpacing,
+                                        end = gallerySpacing,
+                                        bottom = scrollBottomPadding,
+                                    ),
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        gallerySpacing,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        gallerySpacing,
+                                    ),
+                                ) {
+                                    rows.forEach { row ->
+                                        when (row) {
+                                            is GalleryRow.MonthHeader -> item(
+                                                key = "month-${row.monthKey}",
+                                                // L'en-tête occupe toute la largeur de la grille.
+                                                span = { GridItemSpan(maxLineSpan) },
+                                            ) {
+                                                MonthHeader(row.label)
+                                            }
 
-                                        is GalleryRow.Flower -> item(key = row.flower.id) {
-                                            val flower = row.flower
-                                            FlowerThumbnail(
-                                                flower = flower,
-                                                selected = flower.id in selectedIds,
-                                                hasUnreadComment = flower.serverId
-                                                    ?.let { it in unreadCommentFlowerIds } == true,
-                                                // Badge « en attente » seulement si la
-                                                // sync auto est active (device-first).
-                                                syncEnabled = syncEnabled,
-                                                sharedScope = sharedScope,
-                                                onClick = { onGalleryFlowerClick(flower) },
-                                                onLongClick = {
-                                                    viewModel.toggleSelection(flower.id)
-                                                },
-                                            )
+                                            is GalleryRow.Flower -> item(key = row.flower.id) {
+                                                val flower = row.flower
+                                                FlowerThumbnail(
+                                                    flower = flower,
+                                                    selected = flower.id in selectedIds,
+                                                    hasUnreadComment = flower.serverId
+                                                        ?.let { it in unreadCommentFlowerIds } == true,
+                                                    // Badge « en attente » seulement si la
+                                                    // sync auto est active (device-first).
+                                                    syncEnabled = syncEnabled,
+                                                    sharedScope = sharedScope,
+                                                    onClick = { onGalleryFlowerClick(flower) },
+                                                    onLongClick = {
+                                                        viewModel.toggleSelection(flower.id)
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            // Fast scroller : poignée latérale de défilement rapide avec
-                            // bulle du mois pointé. N'apparaît (et n'est utile) que quand la
-                            // grille groupée déborde de l'écran.
-                            val canScroll by remember {
-                                derivedStateOf {
-                                    gridState.canScrollForward || gridState.canScrollBackward
+                                // Fast scroller : poignée latérale de défilement rapide avec
+                                // bulle du mois pointé. N'apparaît (et n'est utile) que quand la
+                                // grille groupée déborde de l'écran.
+                                val canScroll by remember {
+                                    derivedStateOf {
+                                        gridState.canScrollForward || gridState.canScrollBackward
+                                    }
                                 }
-                            }
-                            if (grouped && canScroll) {
-                                MonthFastScroller(
-                                    gridState = gridState,
-                                    rows = rows,
-                                    modifier = Modifier.align(Alignment.CenterEnd),
-                                )
+                                if (grouped && canScroll) {
+                                    MonthFastScroller(
+                                        gridState = gridState,
+                                        rows = rows,
+                                        modifier = Modifier.align(Alignment.CenterEnd),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    query.isNotBlank() -> RefreshableEmpty {
-                        EmptyState(
-                            title = "Aucun résultat",
-                            message = "Aucune fleur ne correspond à « $query ».",
-                        )
-                    }
+                        restore != null -> Unit
 
-                    else -> RefreshableEmpty { EmptyGallery(onCapture = onCapture) }
+                        query.isNotBlank() -> RefreshableEmpty {
+                            EmptyState(
+                                title = "Aucun résultat",
+                                message = "Aucune fleur ne correspond à « $query ».",
+                            )
+                        }
+
+                        else -> RefreshableEmpty { EmptyGallery(onCapture = onCapture) }
+                    }
                 }
             }
         }
 
-        if (landscape) {
+        if (landscape && !selectionActive) {
             // Composition paysage dédiée : les commandes vivent dans un panneau
             // latéral et toute la hauteur restante appartient aux grandes cartes.
             Row(
@@ -403,21 +420,12 @@ fun GalleryScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .width(300.dp)
+                        .width(268.dp)
+                        .verticalScroll(rememberScrollState())
                         .fillMaxHeight()
                         .padding(top = 4.dp),
                 ) {
-                    GallerySearchRow(
-                        query = query,
-                        onQueryChange = viewModel::setQuery,
-                        selectedSort = sort,
-                        onSelectSort = viewModel::setSort,
-                        selectedDisplayMode = displayMode,
-                        onSelectDisplayMode = viewModel::setDisplayMode,
-                        onOpenIdentify = onOpenIdentify,
-                        identifyBadge = identifyBadge,
-                        compact = true,
-                    )
+                    controls()
                 }
                 VerticalDivider()
                 galleryPane(
@@ -433,16 +441,7 @@ fun GalleryScreen(
                     .padding(innerPadding)
                     .fillMaxSize(),
             ) {
-                GallerySearchRow(
-                    query = query,
-                    onQueryChange = viewModel::setQuery,
-                    selectedSort = sort,
-                    onSelectSort = viewModel::setSort,
-                    selectedDisplayMode = displayMode,
-                    onSelectDisplayMode = viewModel::setDisplayMode,
-                    onOpenIdentify = onOpenIdentify,
-                    identifyBadge = identifyBadge,
-                )
+                if (!selectionActive) controls()
                 galleryPane(
                     Modifier
                         .weight(1f)
@@ -548,292 +547,142 @@ private fun SelectionActionIcon(
     )
 }
 
-/** Action permanente de l'en-tête, avec badge de nouveautés. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BadgedIconAction(
-    @DrawableRes icon: Int,
-    contentDescription: String,
-    badge: Int,
-    onClick: () -> Unit,
-) {
-    BadgedBox(
-        badge = {
-            if (badge > 0) {
-                Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                    Text(if (badge > 99) "99+" else "$badge")
-                }
-            }
-        },
-    ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.headerUtilitySurface(),
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(28.dp),
-                tint = Color.Unspecified,
-            )
-        }
-    }
-}
-
-/**
- * Conteneur discret des trois utilitaires de l'en-tête. Le bouton conserve une
- * cible tactile de 48 dp, tandis que la surface visible reste légère.
- */
-@Composable
-private fun Modifier.headerUtilitySurface(): Modifier {
-    val shape = RoundedCornerShape(14.dp)
-    return this
-        .size(48.dp)
-        .padding(2.dp)
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-}
-
-/**
- * Recherche photo-first : le filtre vit dans le champ et l'identification garde
- * un accès direct juste à droite.
- */
-@Composable
-private fun GallerySearchRow(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    selectedSort: GallerySort,
-    onSelectSort: (GallerySort) -> Unit,
-    selectedDisplayMode: GalleryDisplayMode,
-    onSelectDisplayMode: (GalleryDisplayMode) -> Unit,
-    onOpenIdentify: () -> Unit,
-    identifyBadge: Int,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = 12.dp,
-                vertical = if (compact) 2.dp else 8.dp,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            selectedSort = selectedSort,
-            onSelectSort = onSelectSort,
-            modifier = Modifier.weight(1f),
-        )
-
-        GalleryDisplayModeAction(
-            selected = selectedDisplayMode,
-            onSelect = onSelectDisplayMode,
-            size = if (compact) 52.dp else 56.dp,
-        )
-
-        val identifyShape = RoundedCornerShape(16.dp)
-        BadgedBox(
-            badge = {
-                if (identifyBadge > 0) {
-                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                        Text(if (identifyBadge > 99) "99+" else "$identifyBadge")
-                    }
-                }
-            },
-        ) {
-            IconButton(
-                onClick = onOpenIdentify,
-                modifier = Modifier
-                    .size(if (compact) 52.dp else 56.dp)
-                    .clip(identifyShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, identifyShape),
+internal fun GalleryHeader(onOpenMap: () -> Unit, notifications: @Composable () -> Unit) {
+    val landscape = isLandscape()
+    TopAppBar(
+        expandedHeight = topBarHeight,
+        title = {
+            Row(
+                modifier = Modifier.offset(x = (-4).dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_identify_botanical),
-                    contentDescription = "Identifications demandées",
-                    modifier = Modifier.size(30.dp),
-                    tint = Color.Unspecified,
+                Image(
+                    painter = painterResource(R.drawable.logo_florapin),
+                    contentDescription = null,
+                    modifier = Modifier.size(if (landscape) 38.dp else 44.dp),
                 )
-            }
-        }
-    }
-}
-
-/**
- * Sélecteur unique des quatre présentations de l'accueil. Il remplace l'ancien
- * basculement binaire liste/grille et récupère les trois densités auparavant
- * rangées dans le menu de tri.
- */
-@Composable
-private fun GalleryDisplayModeAction(
-    selected: GalleryDisplayMode,
-    onSelect: (GalleryDisplayMode) -> Unit,
-    size: Dp,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
-
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier
-                .size(size)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
-        ) {
-            Icon(
-                imageVector = if (selected.isList) {
-                    Icons.AutoMirrored.Outlined.ViewList
-                } else {
-                    Icons.Outlined.GridView
-                },
-                contentDescription = "Mode d’affichage : ${selected.label}",
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            Text(
-                text = "Mode d’affichage",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            GalleryDisplayMode.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (option.isList) {
-                                Icons.AutoMirrored.Outlined.ViewList
-                            } else {
-                                Icons.Outlined.GridView
-                            },
-                            contentDescription = null,
-                        )
-                    },
-                    trailingIcon = {
-                        RadioButton(
-                            selected = option == selected,
-                            onClick = null,
-                        )
-                    },
-                    onClick = {
-                        onSelect(option)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** Barre de recherche par espèce, notes ou étiquette (NODE-120). */
-@Composable
-private fun SearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    selectedSort: GallerySort,
-    onSelectSort: (GallerySort) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        keyboardOptions = singleLineKeyboardOptions(),
-        keyboardActions = rememberSingleLineKeyboardActions(),
-        leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_identify_botanical),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = Color.Unspecified,
-            )
-        },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (query.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close_botanical),
-                            contentDescription = "Effacer la recherche",
-                            modifier = Modifier.size(22.dp),
-                            tint = Color.Unspecified,
-                        )
-                    }
-                }
-                GalleryFilterAction(
-                    selectedSort = selectedSort,
-                    onSelectSort = onSelectSort,
+                Text(
+                    text = "FloraPin",
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         },
-        placeholder = { Text("Rechercher une plante") },
-        modifier = modifier
-            .height(56.dp),
-        shape = RoundedCornerShape(18.dp),
+        actions = {
+            IconButton(onClick = onOpenMap) {
+                BotanicalIcon(R.drawable.ic_map_botanical, "Ouvrir la carte")
+            }
+            notifications()
+        },
     )
 }
 
-/**
- * Menu de tri de la galerie. Le mode d'affichage vit dans son action dédiée.
- */
+/** Le bandeau suit les demandes non vues, indépendamment des résultats de recherche. */
 @Composable
-private fun GalleryFilterAction(
-    selectedSort: GallerySort,
-    onSelectSort: (GallerySort) -> Unit,
+internal fun GalleryControls(
+    label: String,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sort: GallerySort,
+    onSort: (GallerySort) -> Unit,
+    mode: GalleryDisplayMode,
+    onMode: (GalleryDisplayMode) -> Unit,
+    identifyBadge: Int,
+    onOpenIdentify: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(40.dp),
+    var searching by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
+    val closeSearch = {
+        searching = false
+        onQueryChange("")
+    }
+    BackHandler(enabled = searching, onBack = closeSearch)
+    if (identifyBadge > 0 && !searching) {
+        Surface(
+            onClick = onOpenIdentify,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Tune,
-                contentDescription = "Trier la galerie",
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            Text(
-                text = "Trier par",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            GallerySort.entries.forEach { order ->
-                DropdownMenuItem(
-                    text = { Text(order.label) },
-                    leadingIcon = {
-                        RadioButton(
-                            selected = order == selectedSort,
-                            onClick = null,
-                        )
-                    },
-                    onClick = {
-                        onSelectSort(order)
-                        expanded = false
-                    },
+            Row(
+                Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BotanicalIcon(R.drawable.ic_sprig_botanical, null, size = 24.dp)
+                Text(
+                    if (identifyBadge == 1) "1 nouvelle demande d’identification"
+                    else "$identifyBadge nouvelles demandes d’identification",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
                 )
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+            }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (searching) {
+            val focus = remember { FocusRequester() }
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                keyboardOptions = singleLineKeyboardOptions(),
+                keyboardActions = rememberSingleLineKeyboardActions(),
+                placeholder = { Text("Rechercher une plante", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = {
+                    IconButton(onClick = closeSearch) {
+                        Icon(painterResource(R.drawable.ic_close_botanical), "Fermer la recherche")
+                    }
+                },
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                shape = MaterialTheme.shapes.medium,
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        } else {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { searching = true }) {
+                BotanicalIcon(R.drawable.ic_identify_botanical, "Rechercher une plante")
+            }
+        }
+        Box {
+            var expanded by remember { mutableStateOf(false) }
+            IconButton(onClick = { expanded = true }) {
+                Icon(Icons.Outlined.Tune, "Tri et affichage", tint = MaterialTheme.colorScheme.primary)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                Text("Trier par", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+                GallerySort.entries.forEach { order ->
+                    DropdownMenuItem(
+                        text = { Text(order.label) },
+                        leadingIcon = { RadioButton(selected = order == sort, onClick = null) },
+                        onClick = {
+                            onSort(order)
+                            expanded = false
+                        },
+                    )
+                }
+                HorizontalDivider()
+                Text("Mode d’affichage", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+                GalleryDisplayMode.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        leadingIcon = { RadioButton(selected = option == mode, onClick = null) },
+                        onClick = {
+                            onMode(option)
+                            expanded = false
+                        },
+                    )
+                }
             }
         }
     }
@@ -1003,7 +852,7 @@ private fun GalleryRow.monthLabel(): String = when (this) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FlowerThumbnail(
+internal fun FlowerThumbnail(
     flower: FlowerEntity,
     selected: Boolean,
     hasUnreadComment: Boolean,

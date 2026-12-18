@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
  * Une fleur géolocalisée, prête à devenir un marqueur.
  *
  * [navigable] distingue mes fleurs (un tap ouvre leur détail local) des fleurs
- * d'amis venues du flux (pas de détail local : le tap est ignoré).
+ * d'amis venues du flux (pas de détail local : le tap ouvre la visionneuse).
  */
 data class FlowerMarker(
     val id: Long,
@@ -44,10 +44,10 @@ data class FlowerMarker(
     val takenAt: String? = null,
     val tags: List<String> = emptyList(),
     /**
-     * Source de la vignette (fichier local ou URL) affichée dans une bulle
-     * reliée à l'emoji d'espèce à fort zoom.
+     * Source de la vignette (fichier local ou URL) du bandeau de proximité.
      */
     val thumbnailModel: Any? = null,
+    val key: String = if (navigable) "mine-$id" else "friend-$id",
 )
 
 /**
@@ -152,6 +152,7 @@ private fun List<FlowerDto>.toFriendMarkers(): List<FlowerMarker> =
                 // Pas de détail local pour une fleur d'ami : id synthétique stable,
                 // non utilisé pour la navigation (navigable = false).
                 id = dto.id.hashCode().toLong(),
+                key = "friend-${dto.id}",
                 latitude = lat,
                 longitude = lng,
                 emoji = FlowerEmoji.forSpecies(dto.species),

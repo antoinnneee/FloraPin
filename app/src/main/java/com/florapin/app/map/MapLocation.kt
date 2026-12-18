@@ -43,6 +43,8 @@ fun MapLibreMap.enableMyLocation(context: Context, style: Style) {
             .locationComponentOptions(
                 LocationComponentOptions.builder(context)
                     .accuracyAlpha(0f)
+                    .foregroundTintColor(0xFF287DF0.toInt())
+                    .layerBelow(MapLayers.UNCLUSTERED)
                     .build(),
             )
             .useDefaultLocationEngine(true)

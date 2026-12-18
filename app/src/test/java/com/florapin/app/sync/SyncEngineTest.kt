@@ -37,10 +37,8 @@ private class FakeDao : FlowerDao {
     override suspend fun allActive() = store.values.filter { it.deletedAt == null }
     override suspend fun recentActive(limit: Int) =
         store.values.filter { it.deletedAt == null }.sortedByDescending { it.createdAt }.take(limit)
-    override suspend fun findLocalTwin(createdAt: Long) =
-        store.values.find {
-            it.createdAt == createdAt && it.imagePath.isNotEmpty() && it.deletedAt == null
-        }
+    override suspend fun pendingDownloads() =
+        store.values.filter { it.mediaPendingDownload && it.deletedAt == null }.mapNotNull { it.serverId }
     override fun observeById(id: Long): Flow<FlowerEntity?> = flowOf(store[id])
     override fun observeBySpecies(
         speciesId: String?,
@@ -127,7 +125,8 @@ private class FakeFlowersApi : FlowersApi {
     override suspend fun create(body: CreateFlowerRequest) =
         throw UnsupportedOperationException()
     override suspend fun list(species: String?, tag: String?) = emptyList<FlowerDto>()
-    override suspend fun get(id: String) = throw UnsupportedOperationException()
+    var fresh: FlowerDto? = null
+    override suspend fun get(id: String) = checkNotNull(fresh).also { check(it.id == id) }
     override suspend fun uploadImage(
         id: String,
         file: okhttp3.MultipartBody.Part,
@@ -182,7 +181,7 @@ class SyncEngineTest {
         val syncApi = FakeSyncApi(
             pushResults = listOf(
                 SyncPushItemResult(
-                    localId = localId.toString(),
+                    localId = dao.store.getValue(localId).clientId,
                     flower = dto("srv-9", "2026-06-21T10:00:00Z"),
                     upload = PresignedUpload("https://upload", "PUT", 600),
                 ),
@@ -227,7 +226,7 @@ class SyncEngineTest {
         val syncApi = FakeSyncApi(
             pushResults = listOf(
                 SyncPushItemResult(
-                    localId = localId.toString(),
+                    localId = dao.store.getValue(localId).clientId,
                     flower = dto("srv-9", "2026-06-21T10:00:00Z"),
                     upload = PresignedUpload("https://upload", "PUT", 600),
                 ),
@@ -265,7 +264,7 @@ class SyncEngineTest {
         val syncApi = FakeSyncApi(
             pushResults = listOf(
                 SyncPushItemResult(
-                    localId = localId.toString(),
+                    localId = dao.store.getValue(localId).clientId,
                     flower = dto("srv-9", "2026-06-21T10:00:00Z"),
                     upload = PresignedUpload("https://upload", "PUT", 600),
                 ),
@@ -350,6 +349,31 @@ class SyncEngineTest {
     }
 
     @Test
+    fun pull_publishesEachReadyImageBeforeFetchingTheNext() = runBlocking {
+        val dao = FakeDao()
+        val first = dto("a", "2026-06-21T11:00:00Z")
+        val second = first.copy(id = "b", takenAt = "2026-06-21T09:00:01Z")
+        val steps = mutableListOf<Pair<Int, Int>>()
+        val engine = SyncEngine(
+            repository = FlowerRepository(dao),
+            syncApi = FakeSyncApi(pullResponse = SyncPullResponse("t", listOf(first, second), emptyList())),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            cacheRemoteImage = { id, _ ->
+                val expected = if (id == "a") emptyList() else listOf("/a")
+                assertEquals(expected, dao.store.values.map { it.imagePath })
+                "/$id"
+            },
+        )
+
+        engine.pull { done, total -> steps += done to total }
+
+        assertEquals(listOf(0 to 2, 1 to 2, 2 to 2), steps)
+        assertEquals(listOf("/a", "/b"), dao.store.values.map { it.imagePath })
+    }
+
+    @Test
     fun pull_cachesRemoteImageLocally() = runBlocking {
         val dao = FakeDao()
         val repo = FlowerRepository(dao)
@@ -410,7 +434,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun pull_skipsServerDuplicateOfLocalCapture() = runBlocking {
+    fun pull_retainsDistinctServerIdsAtTheSameInstant() = runBlocking {
         val dao = FakeDao()
         val repo = FlowerRepository(dao)
         // takenAt du helper dto() = 2026-06-21T09:00:00Z.
@@ -443,10 +467,65 @@ class SyncEngineTest {
 
         engine.pull()
 
-        // Aucun doublon inséré et l'orphelin est supprimé côté serveur.
-        assertNull(dao.store.values.find { it.serverId == "srv-orphan" })
-        assertEquals(1, dao.store.size)
-        assertEquals(listOf("srv-orphan"), flowersApi.deleted)
+        assertEquals(setOf("srv-original", "srv-orphan"), dao.store.values.map { it.serverId }.toSet())
+        assertEquals(emptyList<String>(), flowersApi.deleted)
+    }
+
+    @Test
+    fun pull_firstRestoreKeepsBothPicturesWithSameTimestamp() = runBlocking {
+        val dao = FakeDao()
+        val remote = FakeFlowersApi()
+        val one = dto("a", "2026-06-21T11:00:00Z")
+        val two = one.copy(id = "b", imageUrl = "https://x/b.jpg")
+        SyncEngine(FlowerRepository(dao), FakeSyncApi(pullResponse =
+            SyncPullResponse("t", listOf(one, two), emptyList())), remote, { _, _ -> },
+            FakeLastSync(), { id, _ -> "/$id" }).pull()
+        assertEquals(listOf("/a", "/b"), dao.store.values.map { it.imagePath })
+        assertEquals(emptyList<String>(), remote.deleted)
+    }
+
+    @Test
+    fun pull_retriesFailedMediaWithFreshUrlAndEmptyDelta() = runBlocking {
+        val dao = FakeDao()
+        val first = dto("a", "2026-06-21T11:00:00Z")
+        val api = FakeSyncApi(pullResponse = SyncPullResponse("t", listOf(first), emptyList()))
+        val remote = FakeFlowersApi().apply { fresh = first.copy(imageUrl = first.imageUrl + "?fresh") }
+        val cache = mutableListOf<String>()
+        val engine = SyncEngine(FlowerRepository(dao), api, remote, { _, _ -> }, FakeLastSync(),
+            { _, url -> cache.add(url); if (url.endsWith("?fresh")) "/a" else null })
+        engine.pull()
+        assertEquals(listOf("a"), dao.pendingDownloads())
+        api.pullResponse = SyncPullResponse("u", emptyList(), emptyList())
+        engine.pull()
+        assertEquals(listOf(first.imageUrl, first.imageUrl + "?fresh"), cache)
+        assertEquals("/a", dao.store.values.single().imagePath)
+        assertEquals(emptyList<String>(), dao.pendingDownloads())
+    }
+
+    @Test
+    fun pull_refreshesChangedContentAndClearsTagsButIgnoresSignatureRotation() = runBlocking {
+        val dao = FakeDao()
+        val first = dto("a", "2026-06-21T11:00:00Z").copy(tags = listOf("iris"))
+        val api = FakeSyncApi(pullResponse = SyncPullResponse("t", listOf(first), emptyList()))
+        val cache = mutableListOf<String>()
+        val engine = SyncEngine(FlowerRepository(dao), api, FakeFlowersApi(),
+            { _, _ -> }, FakeLastSync(), { id, url ->
+                cache.add(url)
+                ImageCacher.remoteFileName(id, url)
+            })
+        engine.pull()
+        val before = dao.store.values.single().imagePath
+        val edited = first.copy(imageUrl = "https://x/edited.jpg?sig=1", tags = emptyList())
+        api.pullResponse = SyncPullResponse("u", listOf(edited), emptyList())
+        engine.pull()
+        val after = dao.store.values.single()
+        org.junit.Assert.assertNotEquals(before, after.imagePath)
+        assertEquals(emptyList<String>(), after.tags)
+        val renewed = edited.copy(imageUrl = "https://x/edited.jpg?sig=2")
+        api.pullResponse = SyncPullResponse("v", listOf(renewed), emptyList())
+        engine.pull()
+        assertEquals(listOf(first.imageUrl, edited.imageUrl), cache)
+        assertEquals(after.imagePath, ImageCacher.remoteFileName("a", renewed.imageUrl))
     }
 
     /**
@@ -477,7 +556,9 @@ class SyncEngineTest {
                 pullResponse = SyncPullResponse(
                     serverTime = "2026-06-21T12:00:00Z",
                     // Même capture, désormais connue du serveur (même takenAt).
-                    flowers = listOf(dto("srv-late", "2026-06-21T11:00:00Z")),
+                    flowers = listOf(dto("srv-late", "2026-06-21T11:00:00Z").copy(
+                        clientId = dao.store.getValue(localId).clientId,
+                    )),
                     deletedIds = emptyList(),
                 ),
             ),
@@ -496,14 +577,8 @@ class SyncEngineTest {
         assertEquals(emptyList<String>(), flowersApi.deleted)
     }
 
-    /**
-     * Régression I11 : auto-réparation d'une base déjà corrompue. Un doublon
-     * fantôme (inséré par un pull antérieur) détient déjà l'id serveur que la
-     * capture réelle va recevoir au push. Il doit être purgé avant markSynced pour
-     * éviter la collision UNIQUE et débloquer la synchro.
-     */
     @Test
-    fun push_purgesPhantomDuplicateHoldingServerId() = runBlocking {
+    fun push_neverPurgesAnotherRowHoldingTheReturnedServerId() = runBlocking {
         val dao = FakeDao()
         val repo = FlowerRepository(dao)
         val takenAtMillis = java.time.Instant.parse("2026-06-21T09:00:00Z").toEpochMilli()
@@ -530,7 +605,7 @@ class SyncEngineTest {
         val syncApi = FakeSyncApi(
             pushResults = listOf(
                 SyncPushItemResult(
-                    localId = captureId.toString(),
+                    localId = dao.store.getValue(captureId).clientId,
                     // Le serveur (dédup sur clientId) renvoie l'id déjà détenu par le fantôme.
                     flower = dto("srv-dup", "2026-06-21T10:00:00Z"),
                     upload = PresignedUpload("https://upload", "PUT", 600),
@@ -546,15 +621,11 @@ class SyncEngineTest {
             now = { 5_000L },
         )
 
-        engine.push()
-
-        // Le fantôme est purgé ; une seule ligne détient srv-dup : la capture réelle.
-        assertNull(dao.store[phantomId])
-        val bound = dao.store.values.filter { it.serverId == "srv-dup" }
-        assertEquals(1, bound.size)
-        assertEquals(captureId, bound.single().id)
-        assertEquals("/p.jpg", bound.single().imagePath)
-        assertEquals(SyncState.SYNCED.name, bound.single().syncState)
+        val error = runCatching { engine.push() }.exceptionOrNull()
+        org.junit.Assert.assertTrue(error is IllegalStateException)
+        assertEquals("srv-dup", dao.store.getValue(phantomId).serverId)
+        assertNull(dao.store.getValue(captureId).serverId)
+        assertEquals("/p.jpg", dao.store.getValue(captureId).imagePath)
     }
 
     @Test
@@ -770,7 +841,7 @@ class SyncEngineTest {
         val syncApi = FakeSyncApi(
             pushResults = listOf(
                 SyncPushItemResult(
-                    localId = localId.toString(),
+                    localId = dao.store.getValue(localId).clientId,
                     flower = dto("srv-9", "2026-06-21T10:00:00Z"),
                     upload = PresignedUpload("https://upload", "PUT", 600),
                 ),
@@ -870,7 +941,7 @@ class SyncEngineTest {
                 )
                 return listOf(
                     SyncPushItemResult(
-                        localId = localId.toString(),
+                        localId = dao.store.getValue(localId).clientId,
                         flower = dto("srv-9", "2026-06-21T10:00:00Z"),
                         upload = PresignedUpload("https://upload", "PUT", 600),
                     ),

@@ -5,11 +5,30 @@ import android.graphics.BitmapFactory
 import com.florapin.app.crypto.CryptoEngine
 import com.florapin.app.crypto.MediaKeyRegistry
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/** Un échec conserve la copie locale et sera repris au prochain passage. */
+internal suspend fun resolveRemoteImage(
+    id: String,
+    url: String,
+    previousUrl: String?,
+    path: String,
+    uploading: Boolean,
+    cache: suspend (String, String) -> String?,
+): String? {
+    if (uploading || url.isBlank()) return path
+    if (path.isNotEmpty() &&
+        (previousUrl.isNullOrBlank() || previousUrl.substringBefore('?') == url.substringBefore('?'))
+    ) return path
+    return cache(id, url)
+}
 
 /**
  * Met en cache localement les images de fleurs/photos tirées du serveur.
@@ -32,7 +51,7 @@ class ImageCacher(
         url: String,
         contentKey: ByteArray? = null,
     ): String? = withContext(Dispatchers.IO) {
-        val target = File(targetDir.apply { mkdirs() }, "REMOTE_$key.img")
+        val target = File(targetDir.apply { mkdirs() }, remoteFileName(key, url))
         // Déjà en cache (fichier non vide et déchiffré) : rien à retélécharger.
         if (target.exists() && target.length() > 0L) return@withContext target.absolutePath
         try {
@@ -46,16 +65,30 @@ class ImageCacher(
                 } else {
                     rawBytes
                 }
-                target.writeBytes(plainBytes)
+                if (plainBytes.isEmpty()) return@withContext null
+                val temporary = File.createTempFile("download-", ".tmp", targetDir)
+                try {
+                    temporary.writeBytes(plainBytes)
+                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } finally {
+                    temporary.delete()
+                }
             }
             if (target.length() > 0L) target.absolutePath else null
         } catch (_: Exception) {
-            runCatching { if (target.exists()) target.delete() }
             null
         }
     }
 
     companion object {
+        /** MinIO adresse les objets par contenu. Une nouvelle signature ne change pas l'objet. */
+        internal fun remoteFileName(key: String, url: String): String {
+            val revision = MessageDigest.getInstance("SHA-256")
+                .digest(url.substringBefore('?').toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            return "REMOTE_${key}_$revision.img"
+        }
+
         /**
          * Télécharge [url], déchiffre si `FPE1` avec [contentKey] (ou
          * [MediaKeyRegistry]), et décode en [Bitmap].

@@ -67,6 +67,7 @@ val hasReleaseSigning: Boolean =
 android {
     namespace = "com.florapin.app"
     compileSdk = 36
+    androidResources.noCompress += "onnx"
 
     defaultConfig {
         applicationId = "com.florapin.app"
@@ -77,17 +78,17 @@ android {
         // service au premier plan : aucun des changements de comportement
         // majeurs du palier ne s'applique.
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.26.0"
+        versionCode = 51
+        versionName = "1.31.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "MAPTILER_API_KEY", "\"$maptilerApiKey\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicyUrl\"")
         buildConfigField("String", "TERMS_URL", "\"$termsUrl\"")
+        buildConfigField("String", "SUPPORT_EMAIL", "\"pattounecorp@gmail.com\"")
         // Toute la V1 publique bénéficie du profil photo haute qualité (Premium).
         // À désactiver lorsqu'un droit premium distinct sera géré par compte.
-        buildConfigField("String", "SUPPORT_EMAIL", "\"contact@florapin.pattounecorp.ovh\"")
         buildConfigField("boolean", "PREMIUM_FOR_ALL_V1", "true")
     }
 
@@ -188,7 +189,7 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
-    implementation(libs.litert)
+    implementation(libs.onnxruntime)
 
     // Coil (affichage de la photo capturée)
     implementation(libs.coil.compose)

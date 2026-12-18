@@ -34,10 +34,7 @@ private class MemDao : FlowerDao {
     override suspend fun allActive() = store.values.filter { it.deletedAt == null }
     override suspend fun recentActive(limit: Int) =
         store.values.filter { it.deletedAt == null }.sortedByDescending { it.createdAt }.take(limit)
-    override suspend fun findLocalTwin(createdAt: Long) =
-        store.values.find {
-            it.createdAt == createdAt && it.imagePath.isNotEmpty() && it.deletedAt == null
-        }
+    override suspend fun pendingDownloads(): List<String> = emptyList()
     override fun observeById(id: Long): Flow<FlowerEntity?> = flowOf(store[id])
     override fun observeBySpecies(
         speciesId: String?,

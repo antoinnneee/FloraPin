@@ -1,12 +1,14 @@
 package com.florapin.app.likes
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -25,8 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -56,6 +56,7 @@ fun LikeButton(
     modifier: Modifier = Modifier,
     onCountClick: (() -> Unit)? = null,
     showCount: Boolean = true,
+    onPhoto: Boolean = !showCount,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     val reactionInteractionSource = remember { MutableInteractionSource() }
@@ -69,16 +70,16 @@ fun LikeButton(
         Haptics.tap(haptic)
         onReact(code)
     }
-    val isPhotoOverlay = !showCount
+    val compact = !showCount
     Surface(
-        shape = if (isPhotoOverlay) CircleShape else RoundedCornerShape(16.dp),
-        color = if (isPhotoOverlay) {
+        shape = if (compact) CircleShape else RoundedCornerShape(16.dp),
+        color = if (onPhoto) {
             MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f)
         } else {
             MaterialTheme.colorScheme.surface
         },
-        tonalElevation = if (isPhotoOverlay) 0.dp else 1.dp,
-        modifier = if (isPhotoOverlay) {
+        tonalElevation = if (compact) 0.dp else 1.dp,
+        modifier = if (compact) {
             modifier.size(40.dp)
         } else {
             // La fiche conserve la même emprise avec un cœur vide ou une
@@ -88,12 +89,12 @@ fun LikeButton(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (isPhotoOverlay) {
+            horizontalArrangement = if (compact) {
                 Arrangement.Center
             } else {
                 Arrangement.spacedBy(6.dp)
             },
-            modifier = if (isPhotoOverlay) {
+            modifier = if (compact) {
                 Modifier
                     .fillMaxSize()
                     .combinedClickable(
@@ -106,9 +107,9 @@ fun LikeButton(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = if (isPhotoOverlay) Modifier else Modifier.size(22.dp),
+                modifier = if (compact) Modifier else Modifier.size(22.dp),
             ) {
-                val reactionModifier = if (isPhotoOverlay) {
+                val reactionModifier = if (compact) {
                     Modifier
                 } else {
                     Modifier.combinedClickable(
@@ -121,7 +122,7 @@ fun LikeButton(
                 if (myReaction != null) {
                     Text(
                         text = Reactions.emoji(myReaction),
-                        style = if (isPhotoOverlay) {
+                        style = if (compact) {
                             MaterialTheme.typography.titleMedium
                         } else {
                             MaterialTheme.typography.bodyMedium
@@ -132,7 +133,7 @@ fun LikeButton(
                     Icon(
                         imageVector = Icons.Outlined.FavoriteBorder,
                         contentDescription = "Aimer",
-                        tint = if (isPhotoOverlay) {
+                        tint = if (onPhoto) {
                             Color.White
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant

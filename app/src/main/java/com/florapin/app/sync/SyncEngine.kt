@@ -13,6 +13,7 @@ import com.florapin.app.data.toEntity
 import com.florapin.app.data.toUpdateRequest
 import com.florapin.app.network.api.FlowersApi
 import com.florapin.app.network.api.SyncApi
+import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.SyncPushRequest
 import java.io.File
 import java.io.FileNotFoundException
@@ -44,9 +45,9 @@ class SyncEngine(
     private val identityKeyPairProvider: () -> IdentityKeyPair? = { null },
     private val onSyncComplete: suspend () -> Unit = {},
 ) {
-    suspend fun sync() {
+    suspend fun sync(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         push()
-        pull()
+        pull(onProgress)
         // Les photos additionnelles se poussent après les fleurs (id serveur connu).
         photoSync?.push { localId -> repository.getById(localId)?.serverId }
         // Les albums se synchronisent après les fleurs : l'appartenance se
@@ -70,9 +71,6 @@ class SyncEngine(
             // rester sous les limites JSON/timeout sur 4G lors d'une 1re sync.
             created.chunked(PUSH_CHUNK_SIZE).forEach { chunk ->
                 val prepared = chunk.map { it.toEncryptedPushItem(keyPair) }
-                val updatedByLocalId = prepared.associate { (item, entity) ->
-                    entity.id to entity
-                }
                 // Persiste d'abord les clés générées localement dans Room avant le push.
                 prepared.forEach { (_, entity) ->
                     if (entity.encryptionVersion == 1) {
@@ -83,14 +81,21 @@ class SyncEngine(
                 val results = syncApi.push(SyncPushRequest(prepared.map { it.first }))
                     .associateBy { it.localId }
 
-                chunk.forEach { orig ->
-                    val local = updatedByLocalId[orig.id] ?: orig
-                    val result = results[local.id.toString()] ?: return@forEach
+                prepared.forEach { (item, local) ->
+                    val result = checkNotNull(results[item.localId]) {
+                        "Réponse de synchronisation incomplète"
+                    }
                     val serverUpdatedAt = runCatching { isoToMillis(result.flower.updatedAt) }
                         .getOrDefault(now())
 
-                    repository.findByServerId(result.flower.id)?.let { duplicate ->
-                        if (duplicate.id != local.id) purgeLocal(duplicate)
+                    val duplicate = repository.findByServerId(result.flower.id)
+                    // Ne jamais purger la ligne qui détenait déjà cet identifiant.
+                    // Un ancien serveur peut prendre un numéro Room réutilisé pour une reprise.
+                    check(duplicate == null || duplicate.id == local.id) { "Fiche serveur déjà liée" }
+                    if (item.localId.all(Char::isDigit)) {
+                        check(isoToMillis(result.flower.takenAt) == local.createdAt) {
+                            "Conflit entre deux anciennes captures"
+                        }
                     }
                     repository.markSynced(
                         local.id,
@@ -189,48 +194,66 @@ class SyncEngine(
     }
 
     /** Tire le delta depuis le dernier sync et applique maj + suppressions. */
-    suspend fun pull() {
+    suspend fun pull(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         val keyPair = identityKeyPairProvider()
         val response = syncApi.pull(lastSyncStore.get())
-        response.flowers.forEach { rawDto ->
-            val dto = FlowerCryptoMapper.decryptFlower(rawDto, keyPair)
-            val existing = repository.findByServerId(dto.id)
-            if (existing != null) {
-                existing.registerLocalKeys()
-                if (existing.syncState != SyncState.SYNCED.name) return@forEach
-                repository.update(dto.applyTo(existing))
-                cacheRemoteImageIfMissing(existing.id, dto.id, existing.imagePath, dto.imageUrl)
-                photoSync?.reconcile(existing.id, dto.photos)
-                return@forEach
-            }
-
-            val twin = repository.findLocalTwin(isoToMillis(dto.takenAt))
-            if (twin != null) {
-                if (twin.serverId != null && twin.serverId != dto.id) {
-                    runCatching { flowersApi.delete(dto.id) }
-                }
-                return@forEach
-            }
-
-            val localId = repository.insert(dto.toEntity())
-            cacheRemoteImageIfMissing(localId, dto.id, imagePath = "", dto.imageUrl)
-            photoSync?.reconcile(localId, dto.photos)
+        val pending = repository.pendingSync().filter { it.serverId == null }.associateBy { it.clientId }
+        val received = response.flowers.mapTo(mutableSetOf()) { it.id }
+        val retries = repository.pendingDownloads().filterNot { it in received || it in response.deletedIds }
+        val total = response.flowers.size + retries.size
+        response.flowers.forEachIndexed { index, rawDto ->
+            onProgress(index, total)
+            // Seule une clé de création identique permet de reconnaître une réponse perdue.
+            val local = rawDto.clientId?.let(pending::get)
+            if (local != null && local.createdAt == isoToMillis(rawDto.takenAt)) return@forEachIndexed
+            mergeRemote(rawDto, keyPair)
         }
         response.deletedIds.forEach { serverId ->
             repository.softDeleteByServerId(serverId, now())
         }
         lastSyncStore.set(response.serverTime)
+
+        // La fiche propriétaire fournit de nouvelles URL même si le delta est vide.
+        retries.forEachIndexed { index, id ->
+            onProgress(response.flowers.size + index, total)
+            val fresh = try {
+                flowersApi.get(id)
+            } catch (_: java.io.IOException) {
+                return@forEachIndexed
+            } catch (_: HttpException) {
+                return@forEachIndexed
+            }
+            mergeRemote(fresh, keyPair)
+        }
+        onProgress(total, total)
     }
 
-    private suspend fun cacheRemoteImageIfMissing(
-        localId: Long,
-        serverId: String,
-        imagePath: String,
-        remoteUrl: String?,
-    ) {
-        if (imagePath.isNotEmpty() || remoteUrl.isNullOrEmpty()) return
-        val path = cacheRemoteImage(serverId, remoteUrl) ?: return
-        repository.cacheImagePath(localId, path)
+    private suspend fun mergeRemote(raw: FlowerDto, keyPair: IdentityKeyPair?) {
+        val existing = repository.findByServerId(raw.id)
+        if (existing != null && existing.syncState != SyncState.SYNCED.name) return
+        existing?.registerLocalKeys()
+        val dto = FlowerCryptoMapper.decryptFlower(raw, keyPair)
+        val previousPath = existing?.imagePath.orEmpty()
+        val path = resolveRemoteImage(
+            dto.id, dto.imageUrl, existing?.remoteImageUrl, previousPath,
+            existing?.imagePendingUpload == true, cacheRemoteImage,
+        )
+        // Le téléchargement peut être long. Garder toute modification locale concurrente.
+        if (existing != null && repository.getById(existing.id) != existing) return
+        val merged = (existing?.let { dto.applyTo(it) } ?: dto.toEntity()).copy(
+            imagePath = path ?: previousPath,
+            remoteImageUrl = if (path == null && previousPath.isNotEmpty()) existing?.remoteImageUrl else dto.imageUrl,
+            mediaPendingDownload = path == null,
+        )
+        val localId = if (existing == null) {
+            repository.insert(merged)
+        } else {
+            repository.update(merged)
+            existing.id
+        }
+        if (photoSync?.reconcile(localId, dto.photos) == false && !merged.mediaPendingDownload) {
+            repository.getById(localId)?.let { repository.update(it.copy(mediaPendingDownload = true)) }
+        }
     }
 
     private fun isoToMillis(iso: String): Long = Instant.parse(iso).toEpochMilli()

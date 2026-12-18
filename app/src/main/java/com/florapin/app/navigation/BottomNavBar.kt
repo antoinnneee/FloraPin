@@ -33,13 +33,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -79,6 +81,7 @@ fun FloraBottomBar(
     onSelect: (TopLevelDestination) -> Unit,
     onCapture: () -> Unit,
     feedBadge: Int = 0,
+    invitationsBadge: Int = 0,
 ) {
     val landscape = isLandscape()
     val systemInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -177,10 +180,10 @@ fun FloraBottomBar(
                                 DestinationItem(
                                     destination = destination,
                                     currentRoute = currentRoute,
-                                    badge = if (destination == TopLevelDestination.FEED) {
-                                        feedBadge
-                                    } else {
-                                        0
+                                    badge = when (destination) {
+                                        TopLevelDestination.FEED -> feedBadge
+                                        TopLevelDestination.PROFILE -> invitationsBadge
+                                        else -> 0
                                     },
                                     landscape = landscape,
                                     cameraClearance = cameraClearance,
@@ -335,13 +338,22 @@ private fun RowScope.DestinationItem(
             selected = currentRoute == destination.route,
             onClick = { onSelect(destination) },
             modifier = Modifier
+                .semantics {
+                    if (destination == TopLevelDestination.PROFILE && badge > 0) {
+                        stateDescription = if (badge == 1) "Une nouvelle invitation" else "$badge nouvelles invitations"
+                    }
+                }
                 .width(64.dp)
                 .fillMaxHeight(),
             icon = {
                 BadgedBox(
                     badge = {
                         if (badge > 0) {
-                            Badge { Text(if (badge > 99) "99+" else "$badge") }
+                            if (destination == TopLevelDestination.PROFILE) {
+                                Badge(containerColor = MaterialTheme.colorScheme.tertiary)
+                            } else {
+                                Badge { Text(if (badge > 99) "99+" else "$badge") }
+                            }
                         }
                     },
                 ) {
@@ -359,6 +371,8 @@ private fun RowScope.DestinationItem(
                 {
                     Text(
                         text = destination.label,
+                        color = if (currentRoute == destination.route) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Visible,

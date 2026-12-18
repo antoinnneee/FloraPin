@@ -17,12 +17,71 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.31.0] — 2026-12-19
+
 ### Modifié
-- Harmonisation des consignes de contribution et des agents avec les contrôles
-  de la CI, les conventions Git et la procédure de publication Google Play.
+- **Amélioration photo Android.** Remplacement de `FENet Nano V8.1` par `FENet Nano V8.3` (`models/fenet/nano-v8.3.onnx`, poids EMA de `nano-v8.3-fleurs/last.pt` à l’étape 50 000, opset 17, `1 490 395` octets, SHA-256 `48e3664509a90193c63e0cfa853f82afabebc0b06e60b6f4f4b19f4ff1bccfcd`). `FENet Large V8.1` reste inchangé.
+- Mise à jour des pixels de référence PC dans `FENetTest` et des libellés attendus dans les tests UI de retouche photo.
+
+_versionName 1.31.0, versionCode 51._
+
+## [1.30.0] — 2026-12-15
+
+### Distribution
+- APK universel signé publié le 15 décembre 2026 sur Pieuvre Hub pour les tests (application 14, version 79, fichier 107). Mise à jour depuis la 1.29.0 vérifiée sur Android 16.
+
+### Éditeur photo Android
+- FloraPin 1.30.0 (build 50) propose trois rendus et un réglage d’intensité sur une seule restauration FENet V8.1. Seule la variante WebP validée remplace la photo.
+- Une session liée à la page de détail conserve le calcul, les réglages et la sauvegarde pendant une rotation. L’affichage paysage sépare les commandes du comparateur et permet au zoom de dépasser le cadrage initial.
+
+_versionName 1.30.0, versionCode 50._
+
+## [1.29.0] — 2026-12-15
+
+### Distribution
+- APK universel signé publié sur Pieuvre Hub le 15 décembre 2026 (application 14, version 78, fichier 106). Mise à jour vérifiée depuis la 1.28.0 sur Android 16. SHA-256 `569b05517e30b2ac1f5d37dbbfe3e55185fd1c3bcae74462eac95106db5ba46c`.
+
+### Modifié
+- **Carte Android.** Les points isolés affichent leur photo à la place de l’émoji. Au zoom rapproché, les groupes déploient jusqu’à cinq photos selon l’espace disponible. Le bouton « +N » ouvre le bandeau à la première photo restante.
+
+_versionName 1.29.0, versionCode 49._
+
+## [1.28.0] — 2026-12-14
+
+### Distribution
+- APK universel signé publié sur Pieuvre Hub le 14 décembre 2026 (FloraPin Android 14, version 76, fichier 104). Mise à jour vérifiée depuis la 1.27.0 sur Android 16. SHA-256 `e448097586e81b66ecbe5ff8f1692f441d245b7a0de5ea8d293cd87693322c5f`.
+
+### Modifié
+- **Carte Android.** Fleurs numérotées décalées du point GPS, commandes vectorielles et bandeau de proximité à partir du zoom 15. Une seule épingle photo remplace les vignettes reliées. Les palettes automatique, claire et sombre réutilisent les mêmes zones hors ligne.
 
 ### Corrigé
+- **Lieux hors ligne Android.** Lecture de l’index GeoNames décompressé dans l’APK pour retrouver les communes et lieux-dits, notamment dans le bandeau de la carte.
+
+_versionName 1.28.0, versionCode 48._
+
+## [1.27.0] — 2026-12-14
+
+### Ajouté
+- **Profil Android.** Le bouton « Donner mon avis » ouvre un brouillon destiné à l’assistance avec la version de FloraPin dans l’objet. Si aucune application de messagerie n’est disponible, l’adresse peut être copiée.
+- Retouche hors ligne avec ONNX Runtime, comparaison avec zoom synchronisé et remplacement de l’image après confirmation.
+
+### Modifié
+- **Amélioration photo Android.** FENet Nano et Large V8.1, tuiles ONNX ajustées à la taille de l’image, aperçu du centre dès les premières tuiles et confirmation réservée au rendu WebP complet.
+- Remplacement de QuickSRNet et LiteRT par les modèles FENet embarqués. Nettoyage ciblé des anciens modèles au démarrage.
+- **Navigation Android.** La galerie regroupe recherche et affichage sur la ligne du mois. Son bandeau de demandes non vues ouvre l’onglet Identification de Partagées. Le fil présente les auteurs, les réactions et les commentaires sous les photos. Le profil regroupe les amis, les invitations, les badges et l’activité, avec accès à la configuration par la roue dentée. Nouvelle icône de carte pliée et couleurs botaniques adaptées au thème.
+- L’application utilise désormais `pattounecorp@gmail.com` pour les avis et la récupération du compte.
+- FloraPin Android 1.27.0 (build 46) publié sur Pieuvre Hub le 12 décembre 2026 (application 14, version 75, fichier 103). APK universel signé avec les deux modèles FENet V8. Mise à jour depuis la 1.26.1 vérifiée sur Android 16.
+- Harmonisation des consignes de contribution et des agents avec les contrôles
+  de la CI, les conventions Git et la procédure de publication Google Play.
+- Le titre du workflow Google Play indique la piste, le statut demandé et le tag.
+
+### Corrigé
+- **Synchronisation Android.** Room 20 attribue un UUID à chaque nouvelle capture et préserve les anciennes clés. Fin des suppressions par date et des purges en cas de collision. Reprise des téléchargements incomplets, actualisation des photos et propagation des listes de tags vidées après déchiffrement.
+- Mise à jour d’Espresso vers 3.7.0 pour exécuter les tests Compose de comparaison de photos sur Android 16.
+- **Restauration de la galerie.** Progression par fiche pendant la première synchronisation du compte. Insertion Room avec le chemin local dès la fin du téléchargement de chaque image principale, avec repli sur son URL en cas d’échec.
 - **Image MinIO du déploiement et des tests d’intégration.** Récupération depuis un miroir public avec le même SHA-256 multiarchitecture que l’image en service, après le retrait de l’image Docker Hub.
+
+_versionName 1.27.0, versionCode 47._
 
 ## [1.26.0] — 2026-12-10
 
@@ -179,7 +238,7 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 - **Notifications Android récupérées par WorkManager.** Vérification à l'ouverture, après authentification et toutes les 15 minutes en arrière-plan lorsque le réseau et Android le permettent. Les alertes locales réutilisent les canaux, le routage et les actions rapides. Un curseur local par compte évite de rejouer l'historique et les notifications déjà lues. Le backend garde Firebase Cloud Messaging pour les anciennes versions Android.
 - **Parcours « Mot de passe oublié » par demande email + saisie de code.**
   `ForgotPasswordScreen` propose désormais d'envoyer une demande préremplie par
-  email vers `contact@florapin.pattounecorp.ovh` (avec copie de l'adresse) puis
+  email à l’assistance (avec copie de l’adresse) puis
   d'accéder directement à `ResetPasswordScreen` pour coller le code reçu ;
   défilement et gestion clavier (`imePadding`) ajoutés sur les deux écrans.
 - **Profil photo haute qualité officialisé pour la V1 publique.**

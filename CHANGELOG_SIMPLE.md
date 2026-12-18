@@ -18,6 +18,51 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 
 ## En préparation
 
+## Version 1.31.0 — 19 décembre 2026
+
+### Amélioré
+- Le mode rapide d’amélioration des photos passe en V8.3 pour mieux restaurer les détails fins des photos de fleurs haute résolution.
+
+## Version 1.30.0 — 15 décembre 2026
+
+### Nouveau
+- Dans « Améliorer la photo », choisissez « Restauration seule », « Naturel » ou « Sublimé », puis réglez l’intensité de 0 à 100 % sans attendre une nouvelle analyse.
+
+### Réparé
+- Tournez le téléphone sans perdre vos réglages ni interrompre la retouche. Le zoom des photos verticales utilise désormais toute la zone de comparaison en paysage.
+
+## Version 1.29.0 — 15 décembre 2026
+
+### Amélioré
+- Les photos isolées s’affichent directement sur la carte. En zoomant, vous pouvez toucher les photos autour d’un groupe ou « +N » pour voir les autres.
+
+## Version 1.28.0 — 14 décembre 2026
+
+### Amélioré
+- Sur la carte, zoomez puis touchez une fleur numérotée pour parcourir les photos du lieu sans masquer les rues. Le fond de carte peut aussi suivre le mode sombre du téléphone.
+
+### Réparé
+- Les noms de communes et de lieux-dits sont à nouveau disponibles hors ligne là où seule la région s’affichait.
+
+## Version 1.27.0 — 14 décembre 2026
+
+### Nouveau
+- En haut du profil, touchez « Donner mon avis » pour nous envoyer une suggestion ou signaler un problème par e-mail.
+- Dans « Améliorer la photo », deux modes hors ligne remplacent l’agrandissement. Essayez Nano pour réduire le grain ou Large si la photo a bougé. Zoomez pour comparer avant de choisir la version à garder.
+
+### Amélioré
+- La retouche des grandes photos est plus rapide. Vous pouvez déjà comparer le centre de l’image pendant que le téléphone termine le traitement.
+- Sur l’accueil, retrouvez la recherche, le tri et l’affichage à côté du mois.
+- Touchez le bandeau des nouvelles demandes pour aider vos amis, ou retrouvez toutes les demandes dans « Partagées » puis « Identification ».
+- Dans « Profil », retrouvez vos amis et vos invitations sous votre photo, puis vos badges et vos dernières fleurs.
+- Vous pouvez envoyer vos avis et vos demandes de récupération de mot de passe à la même adresse, pattounecorp@gmail.com.
+
+### Réparé
+- Deux fleurs photographiées au même instant restent distinctes quand vous synchronisez vos appareils.
+- La synchronisation réessaie de récupérer les photos dont le téléchargement a été interrompu.
+- Les retouches et la suppression du dernier mot-clé sont mieux prises en compte sur vos autres appareils.
+- Après une réinstallation, la galerie indique que vos photos sont en cours de récupération et affiche les fleurs au fil du téléchargement.
+
 ## Version 1.26.0 — 10 décembre 2026
 
 ### Nouveau

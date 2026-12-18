@@ -2,17 +2,20 @@ package com.florapin.app.map
 
 import android.content.Context
 
-/**
- * Styles de carte MapTiler proposés à l'utilisateur. L'`id` correspond au nom
- * de la carte dans l'URL de style MapTiler ; le `label` est affiché dans le
- * sélecteur. Tous sont disponibles sur l'offre gratuite MapTiler.
- */
+/** Identifiants des préférences locales. Seul [tiles] désigne un fond MapTiler. */
 enum class MapStyle(val id: String, val label: String) {
+    AUTO("auto", "Automatique"),
+    DARK("dark", "Sombre"),
     BRIGHT("bright-v2", "Clair"),
     SATELLITE("satellite", "Satellite"),
     HYBRID("hybrid", "Hybride"),
     WINTER("winter-v2", "Hiver"),
     ;
+
+    // Les trois palettes utilisent les mêmes tuiles et les mêmes zones hors ligne.
+    val tiles: MapStyle get() = if (this == AUTO || this == DARK) BRIGHT else this
+
+    fun isDark(night: Boolean) = this == DARK || (this == AUTO && night)
 
     companion object {
         val DEFAULT = BRIGHT
@@ -23,7 +26,7 @@ enum class MapStyle(val id: String, val label: String) {
 
 /** Construit l'URL de style MapTiler pour un style donné. */
 fun mapTilerStyleUrl(apiKey: String, style: MapStyle): String =
-    "https://api.maptiler.com/maps/${style.id}/style.json?key=$apiKey"
+    "https://api.maptiler.com/maps/${style.tiles.id}/style.json?key=$apiKey"
 
 /**
  * Préférence locale du style de carte choisi (réglage par appareil). Partagée
@@ -33,7 +36,7 @@ class MapStylePreferences(context: Context) {
     private val prefs =
         context.applicationContext.getSharedPreferences("florapin_map", Context.MODE_PRIVATE)
 
-    fun get(): MapStyle = MapStyle.fromId(prefs.getString(KEY, null))
+    fun get(): MapStyle = MapStyle.fromId(prefs.getString(KEY, MapStyle.AUTO.id))
 
     fun set(style: MapStyle) {
         prefs.edit().putString(KEY, style.id).apply()

@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,10 +19,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,7 +32,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -53,6 +52,7 @@ import com.florapin.app.capture.ClassicZoomControl
 import com.florapin.app.capture.FlashSetting
 import com.florapin.app.capture.ShutterButton
 import com.florapin.app.capture.linearZoomForRatio
+import com.florapin.app.data.FlowerEntity
 import com.florapin.app.detail.CommentDraftStore
 import com.florapin.app.detail.CommentsSection
 import com.florapin.app.detail.CommentsViewModel
@@ -60,9 +60,17 @@ import com.florapin.app.detail.DetailPhotoMosaic
 import com.florapin.app.detail.DetailSection
 import com.florapin.app.detail.DetailSectionTabs
 import com.florapin.app.detail.ObservationNotes
+import com.florapin.app.feed.FeedFilterBar
+import com.florapin.app.feed.FeedSort
 import com.florapin.app.feed.SharedFlowerCard
 import com.florapin.app.feed.SharedFlowerItem
-import com.florapin.app.feed.SharedHeaderAction
+import com.florapin.app.feed.SharedTabs
+import com.florapin.app.feed.SocialOverview
+import com.florapin.app.gallery.FlowerThumbnail
+import com.florapin.app.gallery.GalleryControls
+import com.florapin.app.gallery.GalleryDisplayMode
+import com.florapin.app.gallery.GalleryHeader
+import com.florapin.app.gallery.GallerySort
 import com.florapin.app.identify.IdentificationRequestSection
 import com.florapin.app.identify.IdentificationRequestViewModel
 import com.florapin.app.likes.LikeButton
@@ -91,7 +99,10 @@ import com.florapin.app.network.dto.ProposalStatsDto
 import com.florapin.app.network.dto.ProposeSpeciesRequest
 import com.florapin.app.network.dto.SpeciesProposalDto
 import com.florapin.app.network.dto.UpdateCommentRequest
-import com.florapin.app.profile.AvatarPicker
+import com.florapin.app.profile.ProfileTab
+import com.florapin.app.profile.ProfileTopBar
+import com.florapin.app.profile.ProfileUiState
+import com.florapin.app.profile.RecentFlower
 import com.florapin.app.ui.components.BotanicalIcon
 import com.florapin.app.ui.theme.FloraPinTheme
 import kotlinx.coroutines.delay
@@ -101,7 +112,7 @@ import retrofit2.Response
 /**
  * Galerie de validation visuelle disponible uniquement dans le build debug.
  *
- * Écrans : shared, detail, profile, comments, camera et offline.
+ * Écrans : gallery, shared, detail, profile, comments, camera et offline.
  * Exemple :
  * adb shell am start -n com.florapin.app.debug/.ScreenshotShowcaseActivity \
  *   --es screen detail --ez dark true
@@ -137,6 +148,7 @@ class ScreenshotShowcaseActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     when (screen) {
+                        "gallery" -> GalleryShowcase()
                         "detail" -> DetailShowcase()
                         "profile" -> ProfileShowcase()
                         "comments" -> CommentsShowcase()
@@ -207,24 +219,12 @@ private fun SharedShowcase() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SharedHeaderAction(
-                                icon = R.drawable.ic_nav_map,
-                                contentDescription = "Ouvrir la carte",
-                                onClick = {},
-                            )
-                            SharedHeaderAction(
-                                icon = R.drawable.ic_friends_botanical,
-                                contentDescription = "Amis",
-                                onClick = {},
-                            )
-                            SharedHeaderAction(
-                                icon = R.drawable.ic_notification_bell_botanical,
-                                contentDescription = "Notifications",
-                                onClick = {},
-                                badge = 5,
-                                badgeContainerColor = MaterialTheme.colorScheme.error,
-                                iconSize = 32.dp,
-                            )
+                            IconButton(onClick = {}) {
+                                BotanicalIcon(R.drawable.ic_map_botanical, "Ouvrir la carte")
+                            }
+                            IconButton(onClick = {}) {
+                                BotanicalIcon(R.drawable.ic_notification_bell_botanical, "Notifications")
+                            }
                         }
                     },
                 )
@@ -245,14 +245,9 @@ private fun SharedShowcase() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = true, onClick = {}, label = { Text("Récentes") })
-                        FilterChip(selected = false, onClick = {}, label = { Text("Meilleures") })
-                        FilterChip(
-                            selected = false,
-                            onClick = {},
-                            label = { Text("★ Ma sélection") },
-                        )
+                    Column {
+                        SharedTabs(false, 4) {}
+                        FeedFilterBar(FeedSort.DATE, {}, false, {}, 0)
                     }
                 }
                 items(flowers) { item ->
@@ -375,68 +370,72 @@ private fun DetailShowcase() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val samplePhotos = listOf(
+    R.drawable.avatar_default_butterfly, R.drawable.avatar_default_bee,
+    R.drawable.avatar_default_fox, R.drawable.avatar_default_owl,
+)
+
 @Composable
-private fun ProfileShowcase() {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Profil",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Spacer(Modifier.height(32.dp))
-            AvatarPicker(
-                avatarUrl = null,
-                seed = "showcase-user",
-                uploading = false,
-                onPick = {},
-                onPickDefault = {},
-            )
-            Text("Antoine", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "antoines.flora@example.fr",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(20.dp))
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
+private fun GalleryShowcase() {
+    var search by remember { mutableStateOf("") }
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                GalleryHeader({}) {
+                    IconButton(onClick = {}) {
+                        BotanicalIcon(R.drawable.ic_notification_bell_botanical, "Notifications")
+                    }
+                }
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding)) {
+                GalleryControls("Juin 2026", search, { search = it }, GallerySort.DATE_DESC,
+                    {}, GalleryDisplayMode.COMFORTABLE, {}, 4, {})
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ProfileStat("42", "Fleurs")
-                    ProfileStat("12", "Espèces")
-                    ProfileStat("8", "Régions")
+                    items(samplePhotos) { photo ->
+                        val appId = BuildConfig.APPLICATION_ID
+                        FlowerThumbnail(
+                            FlowerEntity(
+                                id = photo.toLong(), imagePath = "", createdAt = 1781308800000L,
+                                remoteThumbnailUrl = "android.resource://$appId/$photo",
+                            ),
+                            selected = false, hasUnreadComment = false, syncEnabled = false,
+                            onClick = {}, onLongClick = {},
+                        )
+                    }
                 }
             }
         }
+        Box(Modifier.align(Alignment.BottomCenter)) { FloraBottomBar("gallery", {}, {}) }
     }
 }
 
 @Composable
-private fun ProfileStat(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge)
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ProfileShowcase() {
+    val friends = List(12) { demoFriend("demo-$it", "Ami $it").user }
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(topBar = { ProfileTopBar() }) { padding ->
+            Box(Modifier.padding(padding)) {
+                ProfileTab(
+                    social = SocialOverview(friends = friends, invitations = 2),
+                    state = ProfileUiState(
+                        userId = "demo", displayName = "Antoine", email = "antoine@example.com",
+                        emailVerified = true, badgeCount = 8, acceptedProposals = 6,
+                        recentFlowers = samplePhotos.map { RecentFlower(it.toLong(), it, null) },
+                    ),
+                    onOpenFriends = {}, onPickAvatar = {}, onPickDefaultAvatar = {}, onEditName = {},
+                    onVerify = {}, onChangeEmail = {}, onOpenBadges = {}, onOpenFlower = {},
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            FloraBottomBar("profile", {}, {}, invitationsBadge = 2)
+        }
     }
 }
 

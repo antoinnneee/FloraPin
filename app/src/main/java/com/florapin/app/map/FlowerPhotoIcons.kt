@@ -7,129 +7,118 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.florapin.app.R
+import kotlin.math.roundToInt
 
-/**
- * Zoom à partir duquel les fleurs isolées s'affichent en pastille photo plutôt
- * qu'en emoji d'espèce. Au-delà du zoom de clusterisation (14) : on ne dépense
- * de vignettes que sur des points déjà séparés les uns des autres.
- */
-const val PHOTO_ICON_MIN_ZOOM = 16f
-
-/**
- * Côté de la bulle photo source. Son placement est calculé séparément en
- * coordonnées écran par l'algorithme de répulsion.
- */
-const val PHOTO_ICON_SIZE_PX = 192
-
-/** Épaisseur du liseré blanc qui détache la bulle du fond de carte. */
-private const val ICON_BORDER_PX = 8f
-
-/** Palettes stables : froides pour mes fleurs, chaudes pour celles des amis. */
-private val MINE_CONNECTOR_COLORS = intArrayOf(
-    Color.rgb(36, 112, 86),
-    Color.rgb(48, 94, 145),
-    Color.rgb(0, 121, 107),
-    Color.rgb(85, 89, 160),
-    Color.rgb(76, 128, 62),
-    Color.rgb(0, 105, 120),
-)
-
-private val FRIEND_CONNECTOR_COLORS = intArrayOf(
-    Color.rgb(255, 166, 77),
-    Color.rgb(221, 104, 82),
-    Color.rgb(208, 139, 43),
-    Color.rgb(190, 76, 64),
-    Color.rgb(176, 72, 105),
-    Color.rgb(180, 119, 45),
-)
-
-/** Couleur déterministe partagée par la bordure photo et sa ligne d'attache. */
-fun connectorColor(markerId: Long, friend: Boolean): Int {
-    val palette = if (friend) FRIEND_CONNECTOR_COLORS else MINE_CONNECTOR_COLORS
-    return palette[Math.floorMod(markerId.hashCode(), palette.size)]
+/** Même emprise de 64 dp sur chaque écran, avec un dessin normalisé sur 192 unités. */
+private fun Context.pin(draw: Canvas.() -> Unit): Bitmap {
+    val size = (64 * resources.displayMetrics.density).roundToInt()
+    return createBitmap(size, size).apply {
+        density = resources.displayMetrics.densityDpi
+        Canvas(this).apply {
+            scale(size / 192f, size / 192f)
+            draw()
+        }
+    }
 }
 
-fun connectorColorHex(markerId: Long, friend: Boolean): String =
-    String.format("#%06X", connectorColor(markerId, friend) and 0xFFFFFF)
-
-/**
- * Plafond de vignettes chargées en une passe. Chaque pastille est un bitmap
- * conservé par le style MapLibre : au-delà, la mémoire et le temps de décodage
- * l'emportent sur le gain visuel, et l'on reste sur les emojis.
- */
-const val MAX_PHOTO_ICONS = 80
-
-/** Nom de l'image enregistrée dans le style pour la fleur [markerId]. */
-fun photoIconId(markerId: Long, friend: Boolean = false): String =
-    "flower-photo-${if (friend) "friend" else "mine"}-$markerId"
-
-/**
- * Cale la densité du bitmap sur celle de l'écran. MapLibre en déduit le ratio
- * `densité / 160` qu'il applique à l'inverse au rendu : l'image occupe alors
- * exactement sa largeur en pixels physiques. Sans cela, la taille rendue
- * dépendrait de l'appareil, et le calcul de chevauchement — mené en pixels
- * écran — serait faux.
- */
-fun Bitmap.withScreenDensity(context: Context): Bitmap = apply {
-    density = context.resources.displayMetrics.densityDpi
+private fun Canvas.drawTip(paint: Paint, color: Int) {
+    fun triangle(width: Float, y: Float) = Path().apply {
+        moveTo(96f - width, 148f)
+        lineTo(96f, y)
+        lineTo(96f + width, 148f)
+        close()
+    }
+    paint.color = Color.WHITE
+    drawPath(triangle(22f, 192f), paint)
+    paint.color = color
+    drawPath(triangle(15f, 183f), paint)
 }
 
-/**
- * Décode [model] et fabrique la bulle photo ronde. L'emoji et la ligne sont des
- * couches MapLibre distinctes, ce qui permet de déplacer la photo dynamiquement.
- */
-suspend fun loadCircularIcon(
-    context: Context,
-    model: Any?,
-    borderColor: Int = Color.WHITE,
-): Bitmap? {
+internal fun clusterBadge(context: Context, count: Int, dark: Boolean): Bitmap = context.pin {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val (petals, heart, scale) = when {
+        count >= 50 -> Triple("#E68493", "#652E48", 0.95f)
+        count >= 10 -> Triple("#EDB537", "#803E54", 0.82f)
+        else -> Triple(if (dark) "#95DCB1" else "#387853", "#195236", 0.70f)
+    }
+    // La pointe indique la coordonnée sous le cœur, même sur une carte dézoomée.
+    if (count < 50) drawTip(paint, heart.toColorInt())
+    scale(scale, scale, 96f, 96f)
+    val color = petals.toColorInt()
+    repeat(8) {
+        paint.color = Color.WHITE
+        drawOval(67f, 0f, 125f, 84f, paint)
+        paint.color = color
+        drawOval(72f, 5f, 120f, 79f, paint)
+        rotate(45f, 96f, 96f)
+    }
+    paint.color = Color.WHITE
+    drawCircle(96f, 96f, 55f, paint)
+    paint.color = heart.toColorInt()
+    drawCircle(96f, 96f, 50f, paint)
+    paint.color = Color.WHITE
+    paint.typeface = Typeface.DEFAULT_BOLD
+    paint.textAlign = Paint.Align.CENTER
+    val label = if (count > 999) "999+" else count.toString()
+    paint.textSize = 44f / scale
+    paint.textSize *= minOf(1f, 84f / paint.measureText(label))
+    drawText(label, 96f, 96f - (paint.ascent() + paint.descent()) / 2f, paint)
+}
+
+/** Icône neutre pour une photo encore en chargement ou indisponible hors ligne. */
+internal fun pendingPhotoPin(context: Context): Bitmap = context.pin {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    drawTip(paint, Color.rgb(32, 99, 69))
+    paint.color = Color.WHITE
+    drawCircle(96f, 87f, 82f, paint)
+    ContextCompat.getDrawable(context, R.drawable.ic_photo_botanical)?.apply {
+        setBounds(39, 30, 153, 144)
+        draw(this@pin)
+    }
+}
+
+internal suspend fun loadPhotoPin(context: Context, model: Any?, count: Int): Bitmap? {
     if (model == null) return null
-    val request = ImageRequest.Builder(context)
-        .data(model)
-        .size(PHOTO_ICON_SIZE_PX, PHOTO_ICON_SIZE_PX)
-        .allowHardware(false) // Un bitmap matériel n'est pas lisible par Canvas.
-        .build()
-    val result = context.imageLoader.execute(request)
-    if (result !is SuccessResult) return null
-    return runCatching { result.drawable.toBitmap().toCircle(context, borderColor) }.getOrNull()
-}
-
-/** Recadre au centre, arrondit en cercle et ajoute le liseré. */
-private fun Bitmap.toCircle(context: Context, borderColor: Int): Bitmap {
-    val output = Bitmap.createBitmap(
-        PHOTO_ICON_SIZE_PX,
-        PHOTO_ICON_SIZE_PX,
-        Bitmap.Config.ARGB_8888,
-    ).withScreenDensity(context)
-    val canvas = Canvas(output)
-    val radius = PHOTO_ICON_SIZE_PX / 2f
-
-    // Le shader échantillonne le bitmap source : on le cadre pour que le plus
-    // petit côté remplisse la pastille (équivalent d'un ContentScale.Crop).
-    val scale = PHOTO_ICON_SIZE_PX.toFloat() / minOf(width, height)
-    val matrix = Matrix().apply {
-        setScale(scale, scale)
-        postTranslate(
-            (PHOTO_ICON_SIZE_PX - width * scale) / 2f,
-            (PHOTO_ICON_SIZE_PX - height * scale) / 2f,
-        )
+    val request = ImageRequest.Builder(context).data(model).size(192).allowHardware(false).build()
+    val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
+    val bitmap = result.drawable.toBitmap()
+    return context.pin {
+        val green = Color.rgb(32, 99, 69)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        drawTip(paint, green)
+        paint.color = Color.WHITE
+        drawCircle(96f, 87f, 84f, paint)
+        paint.color = green
+        drawCircle(96f, 87f, 79f, paint)
+        val scale = 146f / minOf(bitmap.width, bitmap.height)
+        paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(96f - bitmap.width * scale / 2, 87f - bitmap.height * scale / 2)
+            })
+        }
+        drawCircle(96f, 87f, 73f, paint)
+        if (count == 1) return@pin
+        paint.shader = null
+        paint.color = Color.WHITE
+        drawCircle(155f, 35f, 35f, paint)
+        paint.color = green
+        drawCircle(155f, 35f, 31f, paint)
+        paint.color = Color.WHITE
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = if (count < 100) 32f else 24f
+        drawText(if (count > 999) "999+" else count.toString(), 155f, 35f - (paint.ascent() + paint.descent()) / 2, paint)
     }
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = BitmapShader(this@toCircle, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            .apply { setLocalMatrix(matrix) }
-    }
-    canvas.drawCircle(radius, radius, radius - ICON_BORDER_PX / 2f, fill)
-
-    val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ICON_BORDER_PX
-        color = borderColor
-    }
-    canvas.drawCircle(radius, radius, radius - ICON_BORDER_PX / 2f, border)
-    return output
 }

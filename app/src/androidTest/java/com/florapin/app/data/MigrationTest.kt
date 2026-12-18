@@ -94,6 +94,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_16_17,
                 FloraDatabase.MIGRATION_17_18,
                 FloraDatabase.MIGRATION_18_19,
+                FloraDatabase.MIGRATION_19_20,
             )
             .build()
 
@@ -116,7 +117,7 @@ class MigrationTest {
     }
 
     @Test
-    fun migratesFromV12ToV19_preservesDataAndAddsEncryptionColumns() {
+    fun migratesFromV12ToLatest_preservesDataAndAddsEncryptionColumns() {
         // Base v12 brute : schéma tel que produit par la chaîne de migrations
         // jusqu'à la v12 (fleurs, albums, appartenances, photos).
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -208,6 +209,10 @@ class MigrationTest {
                     "syncState) VALUES ('/p.jpg', 1000, 'v12', 'srv-1', 'SYNCED')",
             )
             db.execSQL(
+                "INSERT INTO flowers (imagePath, createdAt, notes, serverId, syncState, remoteImageUrl) " +
+                    "VALUES ('', 2000, 'incomplète', 'srv-2', 'SYNCED', 'https://x/old.jpg')",
+            )
+            db.execSQL(
                 "INSERT INTO flower_photos (flowerLocalId, serverId, syncState) " +
                     "VALUES (1, 'srv-photo-1', 'SYNCED')",
             )
@@ -222,6 +227,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_16_17,
                 FloraDatabase.MIGRATION_17_18,
                 FloraDatabase.MIGRATION_18_19,
+                FloraDatabase.MIGRATION_19_20,
             )
             .build()
 
@@ -230,6 +236,13 @@ class MigrationTest {
                 val flower = db.flowerDao().getById(1)
                 assertNotNull(flower)
                 assertEquals("v12", flower!!.notes)
+                assertEquals(flower.id.toString(), flower.clientId)
+                assertEquals(false, flower.mediaPendingDownload)
+                assertEquals(listOf("srv-2"), db.flowerDao().pendingDownloads())
+                val local = FlowerEntity(imagePath = "/new.jpg", createdAt = 3000)
+                val id = db.flowerDao().insert(local)
+                assertEquals(local.clientId, db.flowerDao().getById(id)!!.clientId)
+                assertEquals(local.clientId, java.util.UUID.fromString(local.clientId).toString())
                 // Nouvelle colonne : aucune image en souffrance par défaut.
                 assertEquals(false, flower.imagePendingUpload)
                 assertEquals(false, flower.sharedAlbumCopy)

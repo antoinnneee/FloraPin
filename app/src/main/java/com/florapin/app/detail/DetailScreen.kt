@@ -92,6 +92,7 @@ import com.florapin.app.likes.LikeButton
 import com.florapin.app.likes.LikeViewModel
 import com.florapin.app.location.GeoPoint
 import com.florapin.app.map.FlowerMarker
+import com.florapin.app.map.applyMapPalette
 import com.florapin.app.map.MapLayers
 import com.florapin.app.map.emojiToBitmap
 import com.florapin.app.map.mapTilerStyleUrl
@@ -472,8 +473,10 @@ private fun DetailContent(
     val viewerModels = remember(flower.imagePath, flower.remoteImageUrl, photos) {
         listOf(flower.imageModel()) + photos.map { it.imageModel() }
     }
-    var viewerStart by remember { mutableStateOf<Int?>(null) }
-    var enhancementTarget by remember(flower.id) { mutableStateOf<EditablePhoto?>(null) }
+    val app = LocalContext.current.applicationContext
+    val photoEditor = viewModel<PhotoEditorViewModel>(key = "enhance-${flower.id}") {
+        PhotoEditorViewModel(GalleryPhotoEnhancement(app))
+    }
     var selectedSection by remember(flower.id) { mutableStateOf(DetailSection.OVERVIEW) }
     var showSpeciesEditor by remember(flower.id) { mutableStateOf(false) }
     var showPhotoManager by remember(flower.id) { mutableStateOf(false) }
@@ -487,7 +490,7 @@ private fun DetailContent(
     ) {
         DetailPhotoMosaic(
             models = viewerModels,
-            onOpen = { index -> viewerStart = index },
+            onOpen = { index -> photoEditor.viewerStart = index },
             onAddPhoto = onAddPhoto,
             mainModifier = Modifier.sharedFlowerImage(sharedScope, flower.id),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -567,26 +570,25 @@ private fun DetailContent(
             onMakeCover = onMakeCover,
             onOpenPhoto = { index ->
                 showPhotoManager = false
-                viewerStart = index + 1
+                photoEditor.viewerStart = index + 1
             },
             onDismiss = { showPhotoManager = false },
         )
     }
 
-    val editing = enhancementTarget
-    if (editing != null) {
-        PhotoEnhancementDialog(editing, onDismiss = { enhancementTarget = null })
-    } else viewerStart?.let { start ->
+    if (photoEditor.target != null) {
+        PhotoEnhancementDialog(photoEditor)
+    } else photoEditor.viewerStart?.let { start ->
         FullscreenPhotoViewer(
             models = viewerModels,
             startIndex = start,
-            onDismiss = { viewerStart = null },
+            onDismiss = { photoEditor.viewerStart = null },
             onEnhancePhoto = if (flower.sharedAlbumCopy) null else { index ->
                 val target = if (index == 0) EditablePhoto(flower.id)
                 else photos.getOrNull(index - 1)?.let { EditablePhoto(flower.id, it.id) }
                 if (target != null) {
-                    viewerStart = index
-                    enhancementTarget = target
+                    photoEditor.viewerStart = index
+                    photoEditor.open(target)
                 }
             },
         )
@@ -1659,7 +1661,7 @@ private fun MiniMapView(
     val target = remember(point.latitude, point.longitude) {
         LatLng(point.latitude, point.longitude)
     }
-    val mapView = rememberMapViewWithLifecycle()
+    val mapView = rememberMapViewWithLifecycle(mapStyle)
     val currentOnFlowerClick by rememberUpdatedState(onFlowerClick)
     val currentFlowerId by rememberUpdatedState(flowerId)
     val markers = remember(flowerId, point, nearbyFlowers) {
@@ -1718,7 +1720,8 @@ private fun MiniMapView(
                 .zoom(MINI_MAP_ZOOM)
                 .build()
             map.setStyle(mapTilerStyleUrl(apiKey, mapStyle)) { style ->
-                style.setupFlowerClustering(mapView.context)
+                style.applyMapPalette(mapStyle, mapView.context)
+                style.setupFlowerClustering()
                 style.addImage(MINI_MAP_CURRENT_ICON, emojiToBitmap("📍", 84))
                 style.addImage(MINI_MAP_NEARBY_ICON, emojiToBitmap("📷", 68))
                 style.updateFlowerMarkers(markers)

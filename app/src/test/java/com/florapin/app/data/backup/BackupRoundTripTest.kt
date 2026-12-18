@@ -42,8 +42,7 @@ private class FakeFlowerDao : FlowerDao {
     override suspend fun recentActive(limit: Int) =
         store.values.filter { it.deletedAt == null }
             .sortedByDescending { it.createdAt }.take(limit)
-    override suspend fun findLocalTwin(createdAt: Long) =
-        store.values.find { it.createdAt == createdAt && it.imagePath.isNotEmpty() }
+    override suspend fun pendingDownloads(): List<String> = emptyList()
     override suspend fun insert(flower: FlowerEntity): Long {
         val id = ++seq; store[id] = flower.copy(id = id); return id
     }

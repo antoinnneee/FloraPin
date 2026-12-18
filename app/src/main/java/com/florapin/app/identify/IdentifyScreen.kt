@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,17 +14,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,10 +54,10 @@ import com.florapin.app.network.dto.fullPhotoUrls
 import com.florapin.app.network.dto.identificationStatus
 import com.florapin.app.network.dto.previewPhotoUrls
 import com.florapin.app.ui.components.EmojiIcon
-import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
-import com.florapin.app.ui.components.singleLineKeyboardOptions
 import com.florapin.app.ui.components.EmptyState
 import com.florapin.app.ui.components.PhotoCarousel
+import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
+import com.florapin.app.ui.components.singleLineKeyboardOptions
 
 /**
  * Écran d'identification collaborative avec deux onglets :
@@ -65,7 +69,7 @@ import com.florapin.app.ui.components.PhotoCarousel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IdentifyScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onOpenProfile: (String) -> Unit = {},
     focusedFlowerId: String? = null,
@@ -94,12 +98,19 @@ fun IdentifyScreen(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    // L'onglet Partagées peut réutiliser ses ViewModels après une visite précédente.
+    LaunchedEffect(Unit) {
+        if (!viewModel.state.value.loading) viewModel.refresh()
+        if (!myRequestsViewModel.state.value.loading) myRequestsViewModel.refresh()
+    }
     val tabs = listOf("À identifier", "Mes demandes")
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = if (onBack == null) WindowInsets(0, 0, 0, 0)
+            else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            TopAppBar(
+            if (onBack != null) TopAppBar(
                 title = { Text("Identification") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -110,13 +121,23 @@ fun IdentifyScreen(
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            TabRow(selectedTabIndex = selectedTab) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) },
-                    )
+            // Un sélecteur compact évite deux rangées d'onglets superposées.
+            Box {
+                var expanded by remember { mutableStateOf(false) }
+                TextButton(onClick = { expanded = true }) {
+                    Text(tabs[selectedTab])
+                    Icon(Icons.Outlined.KeyboardArrowDown, "Choisir les demandes")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    tabs.forEachIndexed { index, title ->
+                        DropdownMenuItem(
+                            text = { Text(title) },
+                            onClick = {
+                                selectedTab = index
+                                expanded = false
+                            },
+                        )
+                    }
                 }
             }
             when (selectedTab) {

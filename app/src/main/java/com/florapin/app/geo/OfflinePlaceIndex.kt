@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.text.Normalizer
 import java.util.Locale
@@ -210,13 +211,20 @@ class OfflinePlaceIndex private constructor(
 
         fun fromAssetsOrNull(context: Context): OfflinePlaceIndex? {
             cached?.let { return it }
-            if (loadAttempted) return null
             return synchronized(this) {
                 cached?.let { return@synchronized it }
                 if (loadAttempted) return@synchronized null
                 loadAttempted = true
                 runCatching {
-                    context.applicationContext.assets.open(ASSET_NAME).use { loadGzip(it) }
+                    val assets = context.applicationContext.assets
+                    // AAPT peut décompresser le .gz et retirer son suffixe dans l'APK.
+                    try {
+                        assets.open(ASSET_NAME.removeSuffix(".gz")).use {
+                            loadRaw(DataInputStream(BufferedInputStream(it, 64 * 1024)))
+                        }
+                    } catch (_: FileNotFoundException) {
+                        assets.open(ASSET_NAME).use { loadGzip(it) }
+                    }
                 }.getOrNull()?.also { cached = it }
             }
         }

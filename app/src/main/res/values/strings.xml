@@ -2,11 +2,32 @@
 <resources>
     <string name="session_expired">Ta session a expiré. Reconnecte-toi.</string>
     <string name="app_name">FloraPin</string>
+    <string name="feedback_action">Donner mon avis</string>
+    <string name="feedback_subject">Mon avis sur FloraPin %1$s</string>
+    <string name="feedback_no_mail">Aucune application de messagerie disponible. Vous pouvez envoyer votre avis par e-mail à cette adresse.\n\n%1$s</string>
+    <string name="feedback_copy_address">Copier l’adresse</string>
+    <string name="feedback_cancel">Annuler</string>
     <string name="camera_native">Caméra du téléphone</string>
     <string name="camera_native_unavailable">Aucune application d’appareil photo disponible.</string>
     <string name="camera_capture_failed">La photo n’a pas pu être prise.</string>
 
     <string name="photo_enhance">Améliorer la photo</string>
+    <string name="photo_nano">FENet Nano V8.3</string>
+    <string name="photo_nano_info">Rapide · Pour réduire le grain et le flou léger</string>
+    <string name="photo_large">FENet Large V8.1</string>
+    <string name="photo_large_info">Plus lent · À essayer si la photo a bougé</string>
+    <string name="photo_rendering">Amélioration · %1$d %%</string>
+    <string name="photo_change_mode">Changer de mode</string>
+    <string name="photo_style_restore">Restauration seule</string>
+    <string name="photo_style_natural">Naturel</string>
+    <string name="photo_style_vivid">Sublimé</string>
+    <string name="photo_intensity">Intensité</string>
+    <string name="photo_intensity_value">%1$d %%</string>
+    <string name="photo_style_updating">Mise à jour du rendu…</string>
+    <string name="photo_mode_info">Les deux modes fonctionnent hors ligne sur les photos de ton téléphone. Sur les grandes photos, tu peux comparer le centre pendant le traitement.</string>
+    <string name="photo_center_preview">Aperçu du centre · Fais glisser le curseur pour comparer pendant le traitement de la photo entière.</string>
+    <string name="photo_mode_warning">L’IA peut modifier des détails de la fleur. Compare les images avant de remplacer l’originale.</string>
+    <string name="photo_zoom_hint">Pince pour zoomer et déplace le curseur pour comparer.</string>
     <string name="photo_enhance_processing">Préparation de la comparaison…</string>
     <string name="photo_enhance_original">Originale</string>
     <string name="photo_enhance_improved">Améliorée</string>

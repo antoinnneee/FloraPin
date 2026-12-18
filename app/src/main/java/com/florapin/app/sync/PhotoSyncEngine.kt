@@ -134,17 +134,24 @@ class PhotoSyncEngine(
      * couverture (représentée par l'image principale de la fleur) et ne touche
      * pas aux photos locales encore en attente (PENDING).
      */
-    suspend fun reconcile(flowerLocalId: Long, remote: List<PhotoDto>) {
+    suspend fun reconcile(flowerLocalId: Long, remote: List<PhotoDto>): Boolean {
+        var complete = true
         val additional = remote.filter { !it.isCover }
         for (dto in additional) {
             val existing = photos.findByServerId(dto.id)
-            if (existing == null) {
-                val localId = photos.insert(dto.toEntity(flowerLocalId))
-                cacheImageIfMissing(localId, dto.id, imagePath = "", dto.url)
-            } else if (existing.syncState == SyncState.SYNCED.name) {
-                photos.update(dto.applyTo(existing))
-                cacheImageIfMissing(existing.id, dto.id, existing.imagePath, dto.url)
-            }
+            if (existing != null && existing.syncState != SyncState.SYNCED.name) continue
+            val previousPath = existing?.imagePath.orEmpty()
+            val path = resolveRemoteImage(
+                dto.id, dto.url, existing?.remoteUrl, previousPath,
+                existing?.imagePendingUpload == true, cacheRemoteImage,
+            )
+            if (path == null) complete = false
+            val merged = (existing?.let { dto.applyTo(it) } ?: dto.toEntity(flowerLocalId)).copy(
+                imagePath = path ?: previousPath,
+                remoteUrl = if (path == null && previousPath.isNotEmpty()) existing?.remoteUrl else dto.url,
+            )
+            if (existing == null) photos.insert(merged)
+            else if (photos.findByServerId(dto.id) == existing) photos.update(merged)
         }
         // Photos synchronisées disparues du serveur : suppression locale.
         val serverIds = additional.map { it.id }.toSet()
@@ -152,24 +159,10 @@ class PhotoSyncEngine(
             .filter {
                 it.serverId != null &&
                     it.serverId !in serverIds &&
+                    !it.imagePendingUpload &&
                     it.syncState == SyncState.SYNCED.name
             }
             .forEach { photos.hardDelete(it.id) }
-    }
-
-    /**
-     * Télécharge l'image de la photo [localId] dans le stockage privé et renseigne
-     * son `imagePath`, sauf si une copie locale existe déjà ou si l'URL est
-     * absente. Best-effort : un échec laisse l'URL distante en repli.
-     */
-    private suspend fun cacheImageIfMissing(
-        localId: Long,
-        serverId: String,
-        imagePath: String,
-        remoteUrl: String?,
-    ) {
-        if (imagePath.isNotEmpty() || remoteUrl.isNullOrEmpty()) return
-        val path = cacheRemoteImage(serverId, remoteUrl) ?: return
-        photos.cacheImagePath(localId, path)
+        return complete
     }
 }

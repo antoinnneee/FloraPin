@@ -29,9 +29,9 @@ fun FlowerEntity.toCreateRequest(): CreateFlowerRequest = CreateFlowerRequest(
     tags = tags.ifEmpty { null },
 )
 
-/** Élément de push (sync par lot), identifié par l'id local. */
+/** Clé persistée par capture, indépendante du compteur local sur les nouvelles bases. */
 fun FlowerEntity.toPushItem(): PushItem = PushItem(
-    localId = id.toString(),
+    localId = clientId,
     takenAt = createdAt.toIso(),
     latitude = latitude,
     longitude = longitude,
@@ -79,7 +79,7 @@ fun FlowerEntity.toEncryptedPushItem(keyPair: IdentityKeyPair?): Pair<PushItem, 
         gpsKeyB64 = gpsKeyStr,
     )
     val item = PushItem(
-        localId = id.toString(),
+        localId = clientId,
         takenAt = createdAt.toIso(),
         latitude = null,
         longitude = null,
@@ -161,11 +161,12 @@ fun FlowerEntity.registerLocalKeys() {
  * conserve l'id local et le chemin image, marque comme synchronisée.
  */
 fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity {
+    val metadataAvailable = encryptionVersion == 0 || metadataDecrypted
     val registryContentKey = MediaKeyRegistry.contentKeyB64ForFlower(id)
     val registryGpsKey = MediaKeyRegistry.gpsKeyForFlower(id)?.let { CryptoEngine.encodeBase64(it) }
     return local.copy(
         serverId = id,
-        notes = notes,
+        notes = if (metadataAvailable) notes else local.notes,
         latitude = latitude ?: local.latitude,
         longitude = longitude ?: local.longitude,
         accuracyMeters = accuracyM?.toFloat() ?: local.accuracyMeters,
@@ -177,7 +178,7 @@ fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity {
         speciesId = speciesId ?: local.speciesId,
         speciesScientificName = speciesRef?.scientificName ?: local.speciesScientificName,
         speciesCommonName = speciesRef?.commonName ?: local.speciesCommonName,
-        tags = tags.ifEmpty { local.tags },
+        tags = if (metadataAvailable) tags else local.tags,
         visibility = visibility,
         feedIncludeGps = feedIncludeGps,
         ownerId = ownerId,

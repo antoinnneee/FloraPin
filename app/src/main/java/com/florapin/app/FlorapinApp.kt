@@ -8,6 +8,7 @@ import coil.ImageLoaderFactory
 import coil.annotation.ExperimentalCoilApi
 import coil.disk.DiskCache
 import coil.imageLoader
+import com.florapin.app.capture.removeLegacyPhotoModels
 import com.florapin.app.crypto.E2eeMediaInterceptor
 import com.florapin.app.data.AccountStorage
 import com.florapin.app.data.FloraDatabase
@@ -17,6 +18,9 @@ import com.florapin.app.sync.ConnectivityObserver
 import com.florapin.app.sync.SyncPreferences
 import com.florapin.app.sync.SyncScheduler
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 /**
@@ -78,6 +82,7 @@ class FlorapinApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CoroutineScope(Dispatchers.IO).launch { removeLegacyPhotoModels(noBackupFilesDir) }
 
         // Relance la sync à chaque retour réseau (le worker est no-op si non connecté).
         connectivityObserver = ConnectivityObserver(this)

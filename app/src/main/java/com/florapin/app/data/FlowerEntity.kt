@@ -118,6 +118,12 @@ data class FlowerEntity(
 
     /** Clé AES-256 distincte du GPS en Base64 (null si pas de GPS ou partage sans GPS). */
     val gpsKeyB64: String? = null,
+
+    /** Clé de création stable même si deux appareils ont le même compteur Room. */
+    val clientId: String = java.util.UUID.randomUUID().toString(),
+
+    /** Une nouvelle version de média reste à récupérer, même après le delta. */
+    val mediaPendingDownload: Boolean = false,
 )
 
 /** État de synchronisation d'une fleur locale. */

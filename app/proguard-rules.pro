@@ -63,3 +63,6 @@
 
 # --- Modèles applicatifs sérialisés / persistés (réflexion Moshi + Room) ---
 -keep class com.florapin.app.data.** { *; }
+
+# JNI de ONNX Runtime
+-keep class ai.onnxruntime.** { *; }

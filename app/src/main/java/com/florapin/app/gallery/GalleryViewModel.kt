@@ -5,16 +5,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
-import com.florapin.app.friends.FriendsBadgeStore
-import com.florapin.app.identify.IdentifyBadgeStore
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.dto.NotificationDto
 import com.florapin.app.sync.SyncPreferences
 import com.florapin.app.sync.SyncScheduler
+import com.florapin.app.sync.galleryRestoreFor
 import com.florapin.app.util.formatMonthLabel
 import com.florapin.app.util.monthKey
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +40,7 @@ enum class GallerySort(val label: String) {
 class GalleryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FlowerRepository.from(application)
+    internal val restore = galleryRestoreFor(EncryptedTokenStore(application).userId())
 
     init {
         // Filet de sécurité pour l'annulation de suppression (TÂCHE 6.13) : purge
@@ -161,21 +160,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Badges de nouveautés (demandes d'identification & d'amis non vues) ---
-
     private val apis by lazy {
         NetworkModule.createAuthenticated(EncryptedTokenStore(application))
     }
-    private val identifyBadgeStore = IdentifyBadgeStore(application)
-    private val friendsBadgeStore = FriendsBadgeStore(application)
-
-    private val _identifyBadge = MutableStateFlow(0)
-    /** Nombre de demandes d'identification d'amis non encore vues (0 = pas de badge). */
-    val identifyBadge: StateFlow<Int> = _identifyBadge.asStateFlow()
-
-    private val _friendsBadge = MutableStateFlow(0)
-    /** Nombre de demandes d'amis entrantes non encore vues (0 = pas de badge). */
-    val friendsBadge: StateFlow<Int> = _friendsBadge.asStateFlow()
 
     private var unreadCommentNotificationIdsByFlower: Map<String, List<String>> = emptyMap()
     private val _unreadCommentFlowerIds = MutableStateFlow<Set<String>>(emptySet())
@@ -197,13 +184,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     val syncEnabled: StateFlow<Boolean> = _syncEnabled.asStateFlow()
 
-    /**
-     * Recalcule les badges : récupère les demandes courantes (identification et
-     * amitiés entrantes) et compte celles non encore vues. Appelé à l'affichage de
-     * la galerie (lancement et retour depuis ces écrans, qui auront marqué leurs
-     * demandes comme vues). Silencieux hors-ligne / non connecté (on conserve la
-     * dernière valeur connue).
-     */
+    /** Actualise les commentaires non lus et le réglage de synchronisation. */
     fun refreshBadges() {
         // Réévalue aussi l'état de la sync auto : il a pu changer dans Profil
         // pendant qu'on était hors de la galerie (pilote le badge « en attente »).
@@ -249,35 +230,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Recharge en parallèle les compteurs et marqueurs, en attendant leur fin. */
-    private suspend fun loadBadges() = coroutineScope {
-        launch {
-            try {
-                val ids = apis.identification.listToIdentify().map { it.id }
-                _identifyBadge.value = identifyBadgeStore.unseenCount(ids)
-            } catch (_: Exception) {
-                // hors-ligne / non connecté : on garde la valeur actuelle
-            }
-        }
-        launch {
-            try {
-                val incomingIds = apis.friendships.list()
-                    .filter { it.status == "pending" && it.direction == "incoming" }
-                    .map { it.id }
-                _friendsBadge.value = friendsBadgeStore.unseenCount(incomingIds)
-            } catch (_: Exception) {
-                // hors-ligne / non connecté : on garde la valeur actuelle
-            }
-        }
-        launch {
-            try {
-                val unreadByFlower = apis.notifications.list()
-                    .unreadCommentNotificationIdsByFlower()
-                unreadCommentNotificationIdsByFlower = unreadByFlower
-                _unreadCommentFlowerIds.value = unreadByFlower.keys
-            } catch (_: Exception) {
-                // Hors-ligne / non connecté : on garde les marqueurs actuels.
-            }
+    private suspend fun loadBadges() {
+        try {
+            val unread = apis.notifications.list().unreadCommentNotificationIdsByFlower()
+            unreadCommentNotificationIdsByFlower = unread
+            _unreadCommentFlowerIds.value = unread.keys
+        } catch (_: Exception) {
+            // Hors ligne, conserver les marqueurs actuels.
         }
     }
 

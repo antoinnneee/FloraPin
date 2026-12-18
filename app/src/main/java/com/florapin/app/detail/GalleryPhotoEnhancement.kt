@@ -6,12 +6,14 @@ import android.system.Os
 import android.util.Log
 import androidx.room.withTransaction
 import com.florapin.app.capture.CompressedImageVariants
+import com.florapin.app.capture.FENet
+import com.florapin.app.capture.FENetModel
+import com.florapin.app.capture.FENetPreview
 import com.florapin.app.capture.ImageDimensions
 import com.florapin.app.capture.ImageQualityPolicy
 import com.florapin.app.capture.PhotoStorage
-import com.florapin.app.capture.QuickSrNet
-import com.florapin.app.capture.compressImageVariants
-import com.florapin.app.capture.readBounds
+import com.florapin.app.capture.PhotoRendition
+import com.florapin.app.capture.PhotoSettings
 import com.florapin.app.crypto.CryptoEngine
 import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.FlowerEntity
@@ -24,6 +26,13 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +45,7 @@ internal data class PhotoComparison(
     val original: File,
     val improved: File,
     val dimensions: ImageDimensions,
+    val settings: PhotoSettings = PhotoSettings(),
 )
 
 internal class GalleryPhotoEnhancement(
@@ -54,14 +64,19 @@ internal class GalleryPhotoEnhancement(
      * La comparaison utilise une copie stable de la source. Seule la validation
      * publie les variantes WebP dans la galerie et les rend synchronisables.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun edit(
         target: EditablePhoto,
+        model: FENetModel = FENetModel.NANO,
+        onRender: (Int) -> Unit = {},
+        onPreview: ((FENetPreview) -> Unit)? = null,
+        settings: StateFlow<PhotoSettings> = MutableStateFlow(PhotoSettings()),
         confirm: suspend (PhotoComparison) -> Boolean,
     ): Boolean {
         var workspace: File? = null
         try {
             val prepared = withContext(Dispatchers.IO) {
-                val directory = Files.createTempDirectory(context.cacheDir.toPath(), "quicksr-").toFile()
+                val directory = Files.createTempDirectory(context.cacheDir.toPath(), "enhance-").toFile()
                 workspace = directory
                 val source = SessionManager.storageLock.withLock {
                     val gallery = openGallery()
@@ -72,18 +87,29 @@ internal class GalleryPhotoEnhancement(
                     EditSource(gallery.accountId, photo.imagePath, photo.remoteUrl, photo.flower.contentKeyB64, snapshot)
                 }
                 val original = source.snapshot ?: downloadSource(directory, source)
-                val enhanced = File(directory, "enhanced.jpg")
-                QuickSrNet.writeEnhancedPhoto(context, original, enhanced)
-                ensureActive()
-                val variants = compressImageVariants(enhanced, ImageQualityPolicy.currentProfile())
-                val bounds = readBounds(variants.full)
-                PreparedPhoto(
-                    source,
-                    variants,
-                    PhotoComparison(original, variants.full, ImageDimensions(bounds.outWidth, bounds.outHeight)),
-                )
-            }
-            if (!confirm(prepared.comparison)) return false
+                val profile = ImageQualityPolicy.currentProfile()
+                FENet.withRestoration(context, model, original, profile, onPreview, onRender) { input, base ->
+                    val rendition = PhotoRendition(input, base)
+                    var revision = 0
+                    var previous: CompressedImageVariants? = null
+                    settings.mapLatest { choice ->
+                        if (revision > 0 && choice.intensity != 0) delay(180)
+                        val file = File(directory, "render-${revision++}.webp")
+                        try {
+                            val variants = if (choice.intensity == 0) null else rendition.encode(choice, file, profile)
+                            currentCoroutineContext().ensureActive()
+                            val comparison = PhotoComparison(
+                                original, variants?.full ?: original, rendition.dimensions, choice,
+                            )
+                            previous?.let { PhotoStorage.deleteWithThumbnail(it.full.path) }
+                            previous = variants
+                            if (confirm(comparison) && variants != null) PreparedPhoto(source, variants) else null
+                        } finally {
+                            if (previous?.full != file) PhotoStorage.deleteWithThumbnail(file.path)
+                        }
+                    }.first()
+                }
+            } ?: return false
             save(target, prepared)
             return true
         } finally {
@@ -187,7 +213,6 @@ internal class GalleryPhotoEnhancement(
     private data class PreparedPhoto(
         val source: EditSource,
         val variants: CompressedImageVariants,
-        val comparison: PhotoComparison,
     )
 
     private companion object {

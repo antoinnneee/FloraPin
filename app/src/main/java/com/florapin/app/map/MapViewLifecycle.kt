@@ -4,6 +4,7 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -18,7 +19,8 @@ import org.maplibre.android.maps.MapView
  * `onDestroy()` (évite les crashs natifs EGL au `popBackStack()`).
  */
 @Composable
-fun rememberMapViewWithLifecycle(): MapView {
+fun rememberMapViewWithLifecycle(style: MapStyle): MapView {
+    val currentStyle = rememberUpdatedState(style)
     val context = LocalContext.current
     val mapView = remember {
         // Doit précéder toute création de MapView.
@@ -26,6 +28,19 @@ fun rememberMapViewWithLifecycle(): MapView {
         MapView(context).apply {
             id = View.generateViewId()
             onCreate(null)
+            // Le chiffre est dessiné localement, même si les polices du fond
+            // sont indisponibles. Seuls les nombres visibles sont rasterisés.
+            getMapAsync { map ->
+                addOnStyleImageMissingListener { name ->
+                    if (name.startsWith(COUNT_PREFIX)) {
+                        val count = name.removePrefix(COUNT_PREFIX).toIntOrNull()
+                        if (count != null) {
+                            val dark = currentStyle.value.usesDarkPalette(context)
+                            map.style?.addImage(name, clusterBadge(context, count, dark))
+                        }
+                    }
+                }
+            }
         }
     }
 

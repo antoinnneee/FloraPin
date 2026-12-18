@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedFlowerEntity::class,
         BadgeEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -342,6 +342,21 @@ abstract class FloraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Une réponse peut avoir été perdue juste avant la mise à jour.
+                // Les anciens envois doivent donc conserver leur clé numérique.
+                db.execSQL("ALTER TABLE flowers ADD COLUMN clientId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE flowers SET clientId = CAST(id AS TEXT)")
+                db.execSQL("ALTER TABLE flowers ADD COLUMN mediaPendingDownload INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE flowers SET mediaPendingDownload = 1 WHERE serverId IS NOT NULL AND " +
+                        "((imagePath = '' AND remoteImageUrl IS NOT NULL) OR id IN " +
+                        "(SELECT flowerLocalId FROM flower_photos WHERE imagePath = '' AND remoteUrl IS NOT NULL))",
+                )
+            }
+        }
+
         private val databases = mutableMapOf<String, FloraDatabase>()
 
         /** Une instance par compte. Les dépôts existants gardent leur propre base. */
@@ -385,6 +400,7 @@ abstract class FloraDatabase : RoomDatabase() {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_18_19,
+                MIGRATION_19_20,
             ).build()
     }
 }

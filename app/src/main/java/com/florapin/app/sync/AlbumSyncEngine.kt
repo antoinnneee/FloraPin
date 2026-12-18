@@ -152,13 +152,17 @@ class AlbumSyncEngine(
                         cacheSharedImage(insertedId, remoteFlower.id, remoteFlower.imageUrl)
                     }
                     localFlower.syncState == com.florapin.app.data.SyncState.SYNCED.name -> {
-                        flowers.update(remoteFlower.applyTo(localFlower))
-                        if (localFlower.imagePath.isEmpty()) {
-                            cacheSharedImage(
-                                localFlower.id,
-                                remoteFlower.id,
-                                remoteFlower.imageUrl,
-                            )
+                        val path = resolveRemoteImage(
+                            remoteFlower.id, remoteFlower.imageUrl, localFlower.remoteImageUrl,
+                            localFlower.imagePath, localFlower.imagePendingUpload, cacheRemoteImage,
+                        )
+                        if (flowers.getById(localFlower.id) == localFlower) {
+                            flowers.update(remoteFlower.applyTo(localFlower).copy(
+                                imagePath = path ?: localFlower.imagePath,
+                                remoteImageUrl = if (path == null && localFlower.imagePath.isNotEmpty()) {
+                                    localFlower.remoteImageUrl
+                                } else remoteFlower.imageUrl,
+                            ))
                         }
                     }
                 }

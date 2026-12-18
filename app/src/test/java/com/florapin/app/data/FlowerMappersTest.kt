@@ -67,6 +67,11 @@ class FlowerMappersTest {
         )
 
         val merged = dto.applyTo(local)
+        val tagged = local.copy(tags = listOf("iris"), notes = "locale")
+        val locked = dto.copy(encryptionVersion = 1, notes = "")
+        assertEquals(tagged.tags, locked.applyTo(tagged).tags)
+        assertEquals(tagged.notes, locked.applyTo(tagged).notes)
+        assertEquals(emptyList<String>(), locked.copy(metadataDecrypted = true).applyTo(tagged).tags)
         assertEquals(7L, merged.id) // id local conservé
         assertEquals("srv-1", merged.serverId)
         assertEquals(SyncState.SYNCED.name, merged.syncState)
@@ -101,9 +106,11 @@ class FlowerMappersTest {
     }
 
     @Test
-    fun toPushItem_usesLocalIdAsString() {
+    fun toPushItem_distinguishesDevicesAndSurvivesEdits() {
         val entity = FlowerEntity(id = 12, imagePath = "/p.jpg", createdAt = epoch)
-        assertEquals("12", entity.toPushItem().localId)
+        val other = FlowerEntity(id = 12, imagePath = "/p.jpg", createdAt = epoch)
+        assertEquals(entity.clientId, entity.copy(notes = "edit").toPushItem().localId)
+        org.junit.Assert.assertNotEquals(entity.clientId, other.toPushItem().localId)
     }
 
     @Test

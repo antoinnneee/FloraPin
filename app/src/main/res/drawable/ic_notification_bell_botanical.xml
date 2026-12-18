@@ -8,14 +8,14 @@
     <path
         android:fillColor="#00000000"
         android:pathData="M12,3.8C8.5,3.8 6,6.5 6,10V13.7L4.7,16.3C4.4,16.9 4.8,17.5 5.5,17.5H18.5C19.2,17.5 19.6,16.9 19.3,16.3L18,13.7V10C18,6.5 15.5,3.8 12,3.8Z"
-        android:strokeColor="#386A53"
+        android:strokeColor="@color/botanical_stroke"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:strokeWidth="1.9" />
     <path
         android:fillColor="#00000000"
         android:pathData="M9.6,19.2C10.1,20.3 10.9,20.8 12,20.8C13.1,20.8 13.9,20.3 14.4,19.2"
-        android:strokeColor="#386A53"
+        android:strokeColor="@color/botanical_stroke"
         android:strokeLineCap="round"
         android:strokeWidth="1.9" />
     <!-- Fleur à cinq pétales, inspirée du logo FloraPin. -->

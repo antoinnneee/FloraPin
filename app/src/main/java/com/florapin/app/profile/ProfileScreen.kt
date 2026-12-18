@@ -1,7 +1,11 @@
 package com.florapin.app.profile
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,12 +14,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,8 +30,16 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,19 +48,20 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,21 +69,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.florapin.app.BuildConfig
 import com.florapin.app.R
+import com.florapin.app.feed.SocialOverview
 import com.florapin.app.share.SharingDefaultsForm
 import com.florapin.app.sync.PrefsLastSyncStore
 import com.florapin.app.sync.SyncOutcome
@@ -79,11 +95,13 @@ import com.florapin.app.sync.SyncStatus
 import com.florapin.app.sync.SyncStatusStore
 import com.florapin.app.ui.components.DefaultAvatars
 import com.florapin.app.ui.components.FloraAvatar
-import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
+import com.florapin.app.ui.layout.bottomBarScrollClearance
 import com.florapin.app.ui.layout.topBarHeight
 import com.florapin.app.util.formatCaptureDate
+
+private enum class ProfileSection { ACCOUNT, BADGES, SETTINGS }
 
 /**
  * Écran Profil (NODE-97) : nom + email de l'utilisateur courant et bouton de
@@ -96,6 +114,8 @@ fun ProfileScreen(
     onLogout: () -> Unit,
     onAccountDeleted: () -> Unit,
     onOpenFlower: (Long) -> Unit = {},
+    social: SocialOverview,
+    onOpenFriends: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = viewModel(
         factory = ProfileViewModel.factory(androidx.compose.ui.platform.LocalContext.current),
@@ -164,78 +184,43 @@ fun ProfileScreen(
         )
     }
 
-    val tabs = listOf("Profil", "Badges", "Configuration")
-    val tabWeights = List(tabs.size) { 1f }
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-
+    var section by rememberSaveable { mutableStateOf(ProfileSection.ACCOUNT) }
+    val back = { section = ProfileSection.ACCOUNT }
+    BackHandler(enabled = section != ProfileSection.ACCOUNT, onBack = back)
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                expandedHeight = topBarHeight,
-                title = { Text("Profil") },
-            )
+            if (section == ProfileSection.ACCOUNT) {
+                ProfileTopBar(onSettings = { section = ProfileSection.SETTINGS })
+            } else {
+                TopAppBar(
+                    expandedHeight = topBarHeight,
+                    title = { Text(if (section == ProfileSection.BADGES) "Mes badges" else "Configuration") },
+                    navigationIcon = {
+                        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Retour") }
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            val selectedTabColor = MaterialTheme.colorScheme.primary
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                ) {
-                tabs.forEachIndexed { index, label ->
-                    val isSelected = selectedTab == index
-                    Tab(
-                        selected = isSelected,
-                        onClick = { selectedTab = index },
-                        modifier = Modifier
-                            .weight(tabWeights[index])
-                            .fillMaxHeight()
-                            .then(
-                                if (isSelected) {
-                                    Modifier.drawBehind {
-                                        val indicatorHeight = 3.dp.toPx()
-                                        drawRect(
-                                            color = selectedTabColor,
-                                            topLeft = Offset(0f, size.height - indicatorHeight),
-                                            size = Size(size.width, indicatorHeight),
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        text = {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                    )
-                }
-            }
-                HorizontalDivider()
-            }
-
-            when (selectedTab) {
-                0 -> ProfileTab(
+            when (section) {
+                ProfileSection.ACCOUNT -> ProfileTab(
+                    social = social,
+                    onOpenFriends = onOpenFriends,
                     state = state,
                     onPickAvatar = viewModel::uploadAvatar,
                     onPickDefaultAvatar = viewModel::uploadDefaultAvatar,
                     onEditName = { showNameDialog = true },
                     onVerify = viewModel::requestEmailVerification,
                     onChangeEmail = viewModel::changeEmail,
-                    onOpenBadges = { selectedTab = 1 },
+                    onOpenBadges = { section = ProfileSection.BADGES },
                     onOpenFlower = onOpenFlower,
                 )
 
-                1 -> BadgesTab()
+                ProfileSection.BADGES -> BadgesTab()
 
-                else -> ConfigurationTab(
+                ProfileSection.SETTINGS -> ConfigurationTab(
                     state = state,
                     onExport = viewModel::exportBackup,
                     onImport = viewModel::importBackup,
@@ -249,12 +234,66 @@ fun ProfileScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileTopBar(onSettings: () -> Unit = {}) {
+    val context = LocalContext.current
+    val subject = stringResource(R.string.feedback_subject, BuildConfig.VERSION_NAME)
+    var showContact by rememberSaveable { mutableStateOf(false) }
+
+    TopAppBar(
+        expandedHeight = topBarHeight,
+        title = { Text("Profil", color = MaterialTheme.colorScheme.primary) },
+        actions = {
+            TextButton(
+                onClick = {
+                    val uri = "mailto:${BuildConfig.SUPPORT_EMAIL}?subject=${Uri.encode(subject)}".toUri()
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, uri))
+                    } catch (_: ActivityNotFoundException) {
+                        showContact = true
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.feedback_action))
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Outlined.Settings, "Configuration")
+            }
+        },
+    )
+
+    if (showContact) {
+        AlertDialog(
+            onDismissRequest = { showContact = false },
+            title = { Text(stringResource(R.string.feedback_action)) },
+            text = { Text(stringResource(R.string.feedback_no_mail, BuildConfig.SUPPORT_EMAIL)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("FloraPin", BuildConfig.SUPPORT_EMAIL))
+                    showContact = false
+                }) {
+                    Text(stringResource(R.string.feedback_copy_address))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showContact = false }) {
+                    Text(stringResource(R.string.feedback_cancel))
+                }
+            },
+        )
+    }
+}
+
 /**
  * Onglet ① Profil : avatar, identité, statistiques d'entraide et emplacements
  * et aperçu des dernières fleurs.
  */
 @Composable
-private fun ProfileTab(
+internal fun ProfileTab(
+    social: SocialOverview,
+    onOpenFriends: () -> Unit,
     state: ProfileUiState,
     onPickAvatar: (Uri) -> Unit,
     onPickDefaultAvatar: (Int) -> Unit,
@@ -276,124 +315,80 @@ private fun ProfileTab(
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AvatarPicker(
-                    avatarUrl = state.avatarUrl,
-                    seed = state.userId.ifBlank {
-                        state.email.ifBlank { state.displayName }
-                    },
-                    uploading = state.avatarUploading,
-                    onPick = onPickAvatar,
-                    onPickDefault = onPickDefaultAvatar,
-                )
-                state.avatarError?.let {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            AvatarPicker(
+                avatarUrl = state.avatarUrl,
+                seed = state.userId.ifBlank { state.email.ifBlank { state.displayName } },
+                uploading = state.avatarUploading,
+                onPick = onPickAvatar,
+                onPickDefault = onPickDefaultAvatar,
+            )
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        state.displayName.ifBlank { "—" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Text(
-                    text = state.displayName.ifBlank { "—" },
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    text = state.email.ifBlank { "Email indisponible" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.emailVerified) {
-                    Text(
-                        text = "✓ Email vérifié",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onEditName,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Modifier le nom")
-                }
-                state.nameMessage?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        // Nombre de badges débloqués (TÂCHE 5.1) : raccourci vers l'onglet Badges.
-        state.badgeCount?.let { count ->
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable { onOpenBadges() },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(text = "🏅", style = MaterialTheme.typography.headlineSmall)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (count == 1) "1 badge débloqué" else "$count badges débloqués",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = "Voir ma collection de badges",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(text = "›", style = MaterialTheme.typography.headlineSmall)
-                }
-            }
-        }
-
-        // Statistiques collaboratives : nombre de mes propositions acceptées.
-        state.acceptedProposals?.let { count ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_identify_botanical),
-                        contentDescription = "Identifications acceptées",
-                        modifier = Modifier.size(32.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (count == 1) {
-                                "1 identification"
-                            } else {
-                                "$count identifications"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = if (count == 1) {
-                                "acceptée par un ami"
-                            } else {
-                                "acceptées par des amis"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    IconButton(onClick = onEditName) {
+                        Icon(Icons.Outlined.Edit, "Modifier le nom", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        state.email.ifBlank { "Email indisponible" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (state.emailVerified) {
+                        Icon(Icons.Outlined.Verified, "Email vérifié", Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+                    }
+                }
+                state.nameMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            }
+        }
+        state.avatarError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        FriendsShortcut(social, onOpenFriends)
+
+        Text("Mon activité", style = MaterialTheme.typography.titleLarge)
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onOpenBadges).heightIn(min = 60.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
+                Text("Mes badges", Modifier.weight(1f))
+                state.badgeCount?.let { count ->
+                    Text(
+                        if (count == 1) "1 débloqué" else "$count débloqués",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+            }
+            state.acceptedProposals?.let { count ->
+                HorizontalDivider()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Eco, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Identifications acceptées", Modifier.weight(1f))
+                    Text(count.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
 
-        // Aperçu des dernières fleurs (TÂCHE 5.1) : device-first, toujours local.
         if (state.recentFlowers.isNotEmpty()) {
             RecentFlowersSection(
                 flowers = state.recentFlowers,
@@ -428,37 +423,72 @@ private fun ProfileTab(
     }
 }
 
-/**
- * Section « Dernières fleurs » de l'onglet Profil (TÂCHE 5.1) : rangée
- * horizontale des captures les plus récentes ; un tap ouvre le détail de la
- * fleur. 100 % local (device-first), toujours disponible hors-ligne.
- */
+/** Seule l'ouverture de la liste marque les invitations vues. */
+@Composable
+internal fun FriendsShortcut(social: SocialOverview, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val avatars = social.friends.orEmpty().take(3)
+            if (avatars.isEmpty()) {
+                Icon(Icons.Outlined.People, null, Modifier.size(36.dp))
+            } else {
+                Row(
+                    Modifier.clearAndSetSemantics {},
+                    horizontalArrangement = Arrangement.spacedBy((-10).dp),
+                ) {
+                    avatars.forEach { friend ->
+                        FloraAvatar(friend.avatarUrl, friend.id, null, Modifier.size(36.dp))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mes amis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    social.friends?.let { Text(it.size.toString(), style = MaterialTheme.typography.bodyMedium) }
+                }
+                val count = social.invitations
+                Text(
+                    when (count) {
+                        0 -> "Voir et inviter"
+                        1 -> "1 invitation en attente"
+                        else -> "$count invitations en attente"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+        }
+    }
+}
+
 @Composable
 private fun RecentFlowersSection(
     flowers: List<RecentFlower>,
     onOpenFlower: (Long) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "Dernières fleurs",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(flowers, key = { it.id }) { flower ->
-                    AsyncImage(
-                        model = flower.thumbnailModel,
-                        contentDescription = flower.label ?: "Fleur",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenFlower(flower.id) },
-                    )
-                }
+    Text("Dernières fleurs", style = MaterialTheme.typography.titleLarge)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = ((maxWidth - 16.dp) / 3).coerceAtMost(144.dp)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(flowers, key = { it.id }) { flower ->
+                AsyncImage(
+                    model = flower.thumbnailModel,
+                    contentDescription = flower.label ?: "Fleur",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(size)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onOpenFlower(flower.id) },
+                )
             }
         }
     }
@@ -482,10 +512,10 @@ internal fun AvatarPicker(
 
     Box(
         modifier = Modifier
-            .size(96.dp)
+            .size(84.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(enabled = !uploading) {
+            .clickable(enabled = !uploading, onClickLabel = "Modifier la photo") {
                 showChoices = true
             },
         contentAlignment = Alignment.Center,
@@ -507,12 +537,6 @@ internal fun AvatarPicker(
             }
         }
     }
-    Text(
-        text = "Modifier la photo",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clickable(enabled = !uploading) { showChoices = true },
-    )
 
     if (showChoices) {
         ModalBottomSheet(

@@ -10,7 +10,18 @@ import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.SessionManager
 import com.florapin.app.ui.components.networkErrorMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
+
+internal data class GalleryRestore(val processed: Int = 0, val total: Int = 0)
+
+// Le verrou de session sérialise les passes. Un arrêt du processus efface le bandeau.
+private val activeRestore = MutableStateFlow<Pair<String, GalleryRestore>?>(null)
+
+internal fun galleryRestoreFor(account: String?) = activeRestore.map { current ->
+    current?.takeIf { it.first == account }?.second
+}
 
 /**
  * Worker de synchronisation : compresse en best-effort les captures locales
@@ -57,16 +68,26 @@ class SyncWorker(
         // en cours, puis réussie / échouée (+ message). L'horodatage de la
         // dernière synchro réussie reste porté par last_sync_at (curseur de pull).
         val status = SyncStatusStore(applicationContext)
+        val restoring = PrefsLastSyncStore(applicationContext).get() == null
         status.markRunning()
         try {
-            SyncEngineFactory.create(applicationContext, tokenStore).sync()
+            if (restoring) activeRestore.value = scheduledAccount to GalleryRestore()
+            SyncEngineFactory.create(applicationContext, tokenStore).sync { processed, total ->
+                if (restoring) activeRestore.value = scheduledAccount to GalleryRestore(processed, total)
+            }
+            if (FlowerRepository.from(applicationContext).pendingDownloads().isNotEmpty()) {
+                throw java.io.IOException("Téléchargements de photos incomplets")
+            }
             status.markSuccess()
             Result.success()
         } catch (error: CancellationException) {
+            status.markError(null)
             throw error
         } catch (e: Exception) {
             status.markError(networkErrorMessage(e))
             SyncRetryPolicy.resultFor(e, runAttemptCount)
+        } finally {
+            activeRestore.value = null
         }
     }
 }

@@ -81,7 +81,7 @@ class CameraScreenTest {
                 assertNull(savedPhoto.get())
                 cancel = false
             }
-            compose.onNodeWithText("QuickSRNet").assertDoesNotExist()
+            compose.onNodeWithText("FENet Nano V8.3").assertDoesNotExist()
             compose.onNodeWithText("Caméra du téléphone").performClick()
             compose.waitUntil(15_000) { savedPhoto.get() != null }
             compose.runOnIdle {

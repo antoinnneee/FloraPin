@@ -100,6 +100,7 @@ private object Routes {
 
     /** Clé savedStateHandle : id d'une fleur soft-supprimée à annuler (TÂCHE 6.13). */
     const val KEY_DELETED_FLOWER = "deleted_flower_id"
+    const val KEY_IDENTIFICATION = "identification"
     fun album(id: Long) = "album/$id"
     fun albumInvitation(groupId: String) = "album-invitation/$groupId"
     fun capture(albumId: Long? = null) =
@@ -189,10 +190,14 @@ fun FloraNavHost(
     // Badge de nouveautés sur l'onglet « Partagées » : recalculé à chaque
     // changement d'onglet (l'ouverture du feed marque ses fleurs vues → 0).
     val feedBadgeViewModel: com.florapin.app.feed.FeedBadgeViewModel = viewModel()
+    val social by feedBadgeViewModel.overview.collectAsStateWithLifecycle()
     val feedBadge by feedBadgeViewModel.badge.collectAsStateWithLifecycle()
     LaunchedEffect(currentRouteStr, sessionState) {
         if (currentRouteStr in authRoutes || sessionState != AndroidSessionState.ONLINE) feedBadgeViewModel.reset()
-        else if (currentRouteStr in topLevelRoutes) feedBadgeViewModel.refresh()
+        else if (currentRouteStr in topLevelRoutes) {
+            feedBadgeViewModel.refresh()
+            if (currentRouteStr != Routes.ALBUMS) feedBadgeViewModel.refreshOverview()
+        }
     }
 
     // Gestion du retour hardware, en trois temps (hors flux d'auth) :
@@ -241,6 +246,7 @@ fun FloraNavHost(
                     onSelect = { destination -> navController.navigateToTab(destination.route) },
                     onCapture = { navController.navigate(Routes.capture()) },
                     feedBadge = feedBadge,
+                    invitationsBadge = social.newInvitations,
                 )
             }
         },
@@ -434,8 +440,9 @@ fun FloraNavHost(
             GalleryScreen(
                 onCapture = { navController.navigate(Routes.capture()) },
                 onFlowerClick = { id -> navController.navigate(Routes.detail(id)) },
-                onOpenFriends = { navController.navigate(Routes.FRIENDS) },
-                onOpenIdentify = { navController.navigate(Routes.identify()) },
+                identifyBadge = social.newIdentifications,
+                onRefreshOverview = feedBadgeViewModel::refreshOverview,
+                onOpenIdentify = { navController.navigateToTab(Routes.FEED, identification = true) },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                 onOpenMap = { navController.navigate(Routes.MAP) },
                 deletedFlowerId = deletedFlowerId,
@@ -504,11 +511,18 @@ fun FloraNavHost(
                 onAccepted = { navController.navigateToTab(Routes.ALBUMS) },
             )
         }
-        composable(Routes.FEED) {
+        composable(Routes.FEED) { entry ->
+            val identification by entry.savedStateHandle
+                .getStateFlow(Routes.KEY_IDENTIFICATION, false).collectAsStateWithLifecycle()
             SharedFeedScreen(
+                identification = identification,
+                identifyBadge = social.newIdentifications,
+                onTabChange = { show ->
+                    entry.savedStateHandle[Routes.KEY_IDENTIFICATION] = show
+                    if (!show) feedBadgeViewModel.refreshOverview()
+                },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                 onOpenMap = { navController.navigate(Routes.MAP) },
-                onOpenFriends = { navController.navigate(Routes.FRIENDS) },
                 onOpenProfile = { uid -> navController.navigate(Routes.friendProfile(uid)) },
             )
         }
@@ -532,6 +546,8 @@ fun FloraNavHost(
             val authViewModel: AuthViewModel =
                 viewModel(factory = AuthViewModel.factory(context))
             ProfileScreen(
+                social = social,
+                onOpenFriends = { navController.navigate(Routes.FRIENDS) },
                 onOpenFlower = { fid -> navController.navigate(Routes.detail(fid)) },
                 onLogout = {
                     SyncScheduler.cancelAll(context)
@@ -698,11 +714,15 @@ private fun startSync(context: android.content.Context) {
  * de départ du graphe en sauvegardant l'état, évite d'empiler le même onglet et
  * restaure son état précédent (position de scroll, etc.).
  */
-private fun NavHostController.navigateToTab(route: String) {
+private fun NavHostController.navigateToTab(route: String, identification: Boolean = false) {
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+    // Une notification de partage ouvre toujours le fil. Le bandeau cible les demandes reçues.
+    if (route == Routes.FEED) {
+        currentBackStackEntry?.savedStateHandle?.set(Routes.KEY_IDENTIFICATION, identification)
     }
 }
 

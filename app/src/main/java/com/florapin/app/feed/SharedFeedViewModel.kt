@@ -15,6 +15,7 @@ import com.florapin.app.network.api.LikesApi
 import com.florapin.app.network.auth.EncryptedTokenStore
 import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.network.dto.FlowerDto
+import com.florapin.app.network.dto.FriendUserDto
 import com.florapin.app.network.dto.ReactionRequest
 import com.florapin.app.network.dto.Reactions
 import com.florapin.app.network.dto.fullPhotoUrls
@@ -35,6 +36,7 @@ import okhttp3.OkHttpClient
 data class SharedFlowerItem(
     val flower: FlowerDto,
     val ownerName: String?,
+    val ownerAvatarUrl: String? = null,
 )
 
 sealed interface FeedRow {
@@ -118,7 +120,12 @@ class SharedFeedViewModel(
     private val _state = MutableStateFlow(SharedFeedUiState(loading = true))
     val state: StateFlow<SharedFeedUiState> = _state.asStateFlow()
 
-    private var friendNames: Map<String, String> = emptyMap()
+    private var authors: Map<String, FriendUserDto> = emptyMap()
+
+    private fun sharedItem(flower: FlowerDto): SharedFlowerItem {
+        val author = authors[flower.ownerId]
+        return SharedFlowerItem(flower, author?.displayName, author?.avatarUrl)
+    }
     private val lastVisitCutoff: String? = badgeStore?.lastVisit()
 
     init {
@@ -156,9 +163,8 @@ class SharedFeedViewModel(
                 val kp = keyPairProvider()
                 val flowers = feedApi.getFeed(sort = sort.apiValue, limit = PAGE_SIZE)
                     .map { FlowerCryptoMapper.decryptFlower(it, kp) }
-                friendNames = friendshipsApi.list()
-                    .associate { it.user.id to it.user.displayName }
-                val items = flowers.map { SharedFlowerItem(it, friendNames[it.ownerId]) }
+                authors = friendshipsApi.list().associate { it.user.id to it.user }
+                val items = flowers.map(::sharedItem)
                 val localState = _state.value
                 _state.value = SharedFeedUiState(
                     loading = false,
@@ -206,7 +212,7 @@ class SharedFeedViewModel(
                 val knownIds = current.items.map { it.flower.id }.toSet()
                 val newItems = flowers
                     .filter { it.id !in knownIds }
-                    .map { SharedFlowerItem(it, friendNames[it.ownerId]) }
+                    .map(::sharedItem)
                 _state.update {
                     it.copy(
                         loadingMore = false,

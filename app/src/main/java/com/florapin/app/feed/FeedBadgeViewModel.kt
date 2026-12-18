@@ -3,12 +3,27 @@ package com.florapin.app.feed
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.friends.FriendsBadgeStore
+import com.florapin.app.friends.FriendsViewModel
+import com.florapin.app.identify.IdentifyBadgeStore
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.dto.FriendUserDto
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Aperçu partagé par l'accueil, la navigation et le profil, sans marquer les demandes vues. */
+data class SocialOverview(
+    val friends: List<FriendUserDto>? = null,
+    val invitations: Int = 0,
+    val newInvitations: Int = 0,
+    val newIdentifications: Int = 0,
+)
 
 /**
  * Compte les fleurs du feed « Partagées » non encore vues, pour le badge de
@@ -30,7 +45,43 @@ class FeedBadgeViewModel(application: Application) : AndroidViewModel(applicatio
     /** Nombre de fleurs du feed non encore vues (0 = pas de badge). */
     val badge: StateFlow<Int> = _badge.asStateFlow()
 
+    private val _overview = MutableStateFlow(SocialOverview())
+    val overview = _overview.asStateFlow()
+    private var overviewJob: Job? = null
+
+    fun refreshOverview() {
+        val owner = tokenStore.userId() ?: return reset()
+        overviewJob?.cancel()
+        overviewJob = viewModelScope.launch overview@{
+            launch {
+                val list = runCatching { apis.friendships.list() }.getOrNull() ?: return@launch
+                ensureActive()
+                if (tokenStore.userId() != owner) return@launch
+                val groups = FriendsViewModel.categorize(list)
+                val incoming = groups.incoming.map { it.id }
+                val unseen = FriendsBadgeStore(getApplication()).unseenCount(incoming)
+                _overview.update {
+                    it.copy(
+                        friends = groups.friends.map { friend -> friend.user },
+                        invitations = incoming.size,
+                        newInvitations = unseen,
+                    )
+                }
+            }
+            launch {
+                val requests = runCatching { apis.identification.listToIdentify() }
+                    .getOrNull() ?: return@launch
+                ensureActive()
+                if (tokenStore.userId() != owner) return@launch
+                val unseen = IdentifyBadgeStore(getApplication()).unseenCount(requests.map { it.id })
+                _overview.update { it.copy(newIdentifications = unseen) }
+            }
+        }
+    }
+
     fun reset() {
+        overviewJob?.cancel()
+        _overview.value = SocialOverview()
         _badge.value = 0
     }
 

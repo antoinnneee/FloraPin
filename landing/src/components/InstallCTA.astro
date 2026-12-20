@@ -1,11 +1,23 @@
 ---
-import { ANDROID_REQUIREMENT, PLAY_STORE_URL } from '../config';
+import { ANDROID_REQUIREMENT, CLOSED_BETA, PLAY_STORE_URL, PLAY_TEST_GROUP_URL, PLAY_TEST_OPT_IN_URL } from '../config';
 ---
 
-<section id="installer" class="install">
+<section id={CLOSED_BETA ? 'beta' : 'installer'} class="install">
   <div class="container reveal">
     <h2>Emportez votre carnet sur le terrain</h2>
-    <a href={PLAY_STORE_URL}>Installer FloraPin sur Google Play</a>
+    {CLOSED_BETA ? (
+      <div>
+        <p>FloraPin est en bêta fermée sur Android.</p>
+        <ol class="steps">
+          <li><a href={PLAY_TEST_GROUP_URL}>1. Rejoindre le groupe de testeurs</a></li>
+          <li><a href={PLAY_TEST_OPT_IN_URL}>2. Activer l’accès à la bêta</a></li>
+          <li><a href={PLAY_STORE_URL}>3. Télécharger sur Google Play</a></li>
+        </ol>
+        <p>Utilisez le même compte Google aux trois étapes. La fiche s’ouvre seulement après avoir activé la bêta.</p>
+      </div>
+    ) : (
+      <a href={PLAY_STORE_URL}>Installer FloraPin sur Google Play</a>
+    )}
     <p>{ANDROID_REQUIREMENT}</p>
   </div>
 </section>
@@ -23,6 +35,15 @@ import { ANDROID_REQUIREMENT, PLAY_STORE_URL } from '../config';
     font-size: clamp(1.8rem, 3.4vw, 2.7rem);
     line-height: 1.18;
     color: var(--encre);
+  }
+
+  .steps {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    margin: 20px 0;
+    padding: 0;
+    list-style: none;
   }
 
   a {

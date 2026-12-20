@@ -42,6 +42,7 @@ export class FlowerPhotosService {
         isCover: existing.length === 0,
       }),
     );
+    await this.touchFlower(flowerId);
     const upload = await this.storage.presignUpload(imageKey);
     return { photo: await this.toResponse(photo), upload };
   }
@@ -79,6 +80,8 @@ export class FlowerPhotosService {
     await this.photos.save(photo);
     if (photo.isCover) {
       await this.flowers.update(flowerId, { imageKey, thumbnailKey });
+    } else {
+      await this.touchFlower(flowerId);
     }
     // Suppression différée : une clé SHA-256 peut être partagée par plusieurs
     // photos du même propriétaire.
@@ -104,6 +107,7 @@ export class FlowerPhotosService {
     await this.requireFlower(ownerId, flowerId);
     const photo = await this.requirePhoto(flowerId, photoId);
     await this.photos.remove(photo);
+    await this.touchFlower(flowerId);
 
     // Le ramasse-miettes supprimera les objets uniquement lorsqu'ils ne sont
     // plus référencés par aucune autre fleur/photo dédupliquée.
@@ -146,6 +150,7 @@ export class FlowerPhotosService {
     await Promise.all(
       photoIds.map((id, index) => this.photos.update(id, { position: index })),
     );
+    await this.touchFlower(flowerId);
     return this.list(flowerId);
   }
 
@@ -173,6 +178,15 @@ export class FlowerPhotosService {
       order: { position: 'ASC' },
     });
     return Promise.all(photos.map((p) => this.toResponse(p)));
+  }
+
+  private async touchFlower(flowerId: string): Promise<void> {
+    await this.flowers
+      .createQueryBuilder()
+      .update(Flower)
+      .set({ updatedAt: () => 'CURRENT_TIMESTAMP' })
+      .where('id = :id', { id: flowerId })
+      .execute();
   }
 
   private async requireFlower(ownerId: string, flowerId: string): Promise<Flower> {

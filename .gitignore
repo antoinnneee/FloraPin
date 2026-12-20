@@ -25,8 +25,11 @@ local.properties
 
 # Fichiers de travail locaux
 .claude/
+/.codex-attachments/
 /.codex-remote-attachments/
 /screenshots/
+__pycache__/
+*.pyc
 
 # Docs de travail locales (générées, non versionnées)
 FEATURES.md
@@ -60,3 +63,8 @@ asset/*
 # pour le dépôt (une centaine de Mo) ; c'est le manifeste
 # landing/src/windows-release.json, lui, qui est versionné.
 landing/public/telechargements/*.zip
+
+# Outil local d'optimisation PMTiles : archives lourdes, binaire go-pmtiles et vendor MapLibre
+tools/pmtiles_optimizer/data/
+tools/pmtiles_optimizer/bin/
+tools/pmtiles_optimizer/vendor/

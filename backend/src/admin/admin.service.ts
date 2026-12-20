@@ -126,6 +126,7 @@ interface ReportTargetRow {
   targetType: string;
   targetUserId: string;
   flowerId: string | null;
+  flowerOwnerId: string | null;
   commentId: string | null;
   imageKey: string | null;
   thumbnailKey: string | null;
@@ -385,7 +386,8 @@ export class AdminService {
     const [report] = await this.rows<ReportTargetRow>(
       `SELECT r.id, r.target_type AS "targetType",
               r.target_user_id AS "targetUserId",
-              r.flower_id AS "flowerId", r.comment_id AS "commentId",
+              r.flower_id AS "flowerId", f.owner_id AS "flowerOwnerId",
+              r.comment_id AS "commentId",
               f.image_key AS "imageKey", f.thumbnail_key AS "thumbnailKey"
        FROM abuse_reports r
        LEFT JOIN flowers f ON f.id = r.flower_id
@@ -403,16 +405,34 @@ export class AdminService {
           [report.commentId],
         );
       }
-      if (report.flowerId && (report.targetType === 'flower' || action === 'suspend_user')) {
-        await this.dataSource.query(
-          'UPDATE flowers SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1',
-          [report.flowerId],
+      if (
+        report.flowerId &&
+        report.targetType === 'flower' &&
+        report.flowerOwnerId === report.targetUserId
+      ) {
+        const updated = await this.rows<{ id: string }>(
+          'UPDATE flowers SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1 AND owner_id = $2 RETURNING id',
+          [report.flowerId, report.targetUserId],
         );
-        if (report.imageKey) {
-          await this.storage.delete(report.imageKey).catch(() => undefined);
-        }
-        if (report.thumbnailKey) {
-          await this.storage.delete(report.thumbnailKey).catch(() => undefined);
+        if (updated.length > 0) {
+          const secondaryPhotos = await this.rows<{
+            imageKey: string | null;
+            thumbnailKey: string | null;
+          }>(
+            'SELECT image_key AS "imageKey", thumbnail_key AS "thumbnailKey" FROM flower_photos WHERE flower_id = $1',
+            [report.flowerId],
+          );
+          const mediaKeys = new Set<string>();
+          for (const key of [
+            report.imageKey,
+            report.thumbnailKey,
+            ...secondaryPhotos.flatMap((p) => [p.imageKey, p.thumbnailKey]),
+          ]) {
+            if (key) mediaKeys.add(key);
+          }
+          for (const key of mediaKeys) {
+            await this.deleteUnreferencedMedia(key);
+          }
         }
       }
     }
@@ -440,6 +460,24 @@ export class AdminService {
     );
 
     return { id: reportId, status: nextStatus, action };
+  }
+
+  private async deleteUnreferencedMedia(key: string): Promise<void> {
+    const refs = await this.rows<{ exists: number }>(
+      `SELECT 1 AS exists
+       FROM flowers
+       WHERE deleted_at IS NULL AND (image_key = $1 OR thumbnail_key = $1)
+       UNION ALL
+       SELECT 1 AS exists
+       FROM flower_photos p
+       JOIN flowers f ON f.id = p.flower_id
+       WHERE f.deleted_at IS NULL AND (p.image_key = $1 OR p.thumbnail_key = $1)
+       LIMIT 1`,
+      [key],
+    );
+    if (refs.length === 0) {
+      await this.storage.delete(key).catch(() => undefined);
+    }
   }
 
   async clientLogs(requestedPage: number, requestedPageSize: number) {

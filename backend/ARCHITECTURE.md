@@ -17,7 +17,7 @@ galerie et carte locales — voir MVP NODE-5/NODE-11). Le backend ajoute :
 - les **requêtes géospatiales** côté serveur (fleurs proches, dans une bbox/rayon).
 
 Contrainte POC : **auto-hébergé** sur un VPS perso, en conteneurs Docker, simple à
-exploiter. Pas de haute disponibilité ni de sauvegarde robuste au POC (cf. NODE-30).
+exploiter. Pas de haute disponibilité. Sauvegarde hors site optionnelle (NODE-30).
 
 ## 2. Vue d'ensemble
 
@@ -134,9 +134,10 @@ Géo : colonne `geography(Point,4326)` + **index GiST** pour `ST_DWithin`
 
 4. **Synchronisation** (NODE-19)
    `GET /sync?since=<timestamp>` renvoie les créations/maj/suppressions depuis
-   le dernier sync (soft-delete + `updated_at`). Le client pousse ses captures
-   locales puis tire les changements. Stratégie de conflit : *last-write-wins*
-   au POC.
+   le dernier sync (soft-delete + `updated_at`). La borne inclusive est calculée
+   avant lecture en tenant compte des transactions du rôle PostgreSQL applicatif.
+   Le client pousse ses captures par clé stable puis applique les changements
+   par identifiant serveur. Voir le [contrat](docs/API.md#synchronisation-sync--node-19).
 
 5. **Partage entre amis** (NODE-20)
    Demande d'ami → acceptation → les fleurs « amis » deviennent visibles dans
@@ -164,8 +165,9 @@ Détaillé en **NODE-29**. Un seul `docker compose` sur le VPS :
 - service `minio` avec **volume persistant** ;
 - service `proxy` (Caddy/Nginx) pour TLS + routage.
 
-Sauvegarde POC (NODE-30) : volumes persistants + `pg_dump` manuel ponctuel ;
-stratégie robuste (pgBackRest, 3-2-1) reportée à la prod.
+Le [service indépendant de sauvegarde](../deploy/backup/README.md) exporte une
+vue PostgreSQL cohérente, puis le bucket MinIO. Il vérifie les références
+actives et chiffre le flux avec Restic avant la transmission par rclone.
 
 ## 9. Décisions & renvois
 
@@ -178,11 +180,10 @@ stratégie robuste (pgBackRest, 3-2-1) reportée à la prod.
 | Stockage objet (MinIO/presign)| À implémenter| NODE-28 |
 | Synchronisation local↔cloud   | À implémenter| NODE-19 |
 | Compose, proxy, HTTPS         | À implémenter| NODE-29 |
-| Sauvegarde                    | POC minimal  | NODE-30 |
+| Sauvegarde                    | Activation distincte | NODE-30 |
 
 ## 10. Hors-scope POC
 
 - Pas de Google OAuth (repoussé après le POC — NODE-17).
 - Pas de haute disponibilité / réplication DB.
-- Pas de sauvegarde hors-site ni chiffrée (NODE-30).
 - Pas de CDN devant MinIO (presign direct suffisant au POC).

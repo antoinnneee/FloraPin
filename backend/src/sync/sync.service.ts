@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Repository } from 'typeorm';
+import { MoreThanOrEqual, Repository } from 'typeorm';
 import { Flower } from '../flowers/flower.entity';
 import {
   CreateFlowerResult,
@@ -11,7 +11,7 @@ import { PushItemDto } from './dto/sync.dto';
 
 export interface SyncPullResult {
   serverTime: string;
-  flowers: FlowerResponse[];
+  flowers: (FlowerResponse & { clientId: string | null })[];
   deletedIds: string[];
 }
 
@@ -36,32 +36,48 @@ export class SyncService {
   ) {}
 
   async pull(ownerId: string, since?: Date): Promise<SyncPullResult> {
+    // CURRENT_TIMESTAMP date du début de transaction dans PostgreSQL.
+    // Une écriture non validée à la première lecture doit rester dans le
+    // prochain delta, y compris si elle est validée après la réponse.
+    const [bound] = await this.flowers.query<{ cursor: Date }[]>(`
+      SELECT LEAST(statement_timestamp(), min(xact_start)) AS cursor
+      FROM pg_stat_activity
+      WHERE datname = current_database() AND usename = current_user
+        AND xact_start IS NOT NULL
+    `);
     const changed = await this.flowers.find({
       where: since
-        ? { ownerId, updatedAt: MoreThan(since) }
+        ? { ownerId, updatedAt: MoreThanOrEqual(since) }
         : { ownerId },
       order: { updatedAt: 'ASC' },
     });
 
     const deleted = since
       ? await this.flowers.find({
-          where: { ownerId, deletedAt: MoreThan(since) },
+          where: { ownerId, deletedAt: MoreThanOrEqual(since) },
           withDeleted: true,
         })
       : [];
 
+    const keys = new Map(changed.map((f) => [
+      f.id,
+      f.clientId?.replace(/^legacy:(\d+):-?\d+$/, '$1'),
+    ]));
+    const views = await this.flowersService.toResponseMany(changed, ownerId);
     return {
-      serverTime: new Date().toISOString(),
-      // viewerId = ownerId : sans lui, `likedByMe` retombait toujours à false sur
-      // les fleurs tirées (le propriétaire ne voyait jamais ses propres cœurs).
-      flowers: await this.flowersService.toResponseMany(changed, ownerId),
+      serverTime: bound.cursor.toISOString(),
+      // Ne pas exposer ces clés dans les vues partagées.
+      flowers: views.map((view) => ({
+        ...view,
+        clientId: keys.get(view.id) ?? null,
+      })),
       deletedIds: deleted.map((f) => f.id),
     };
   }
 
   /**
    * Pousse un lot de captures locales. Idempotent par `localId` : le client
-   * envoie un identifiant local stable (l'id de sa ligne Room, cf. sync Android)
+   * envoie un identifiant stable (UUID ou ancien compteur Room)
    * réutilisé tel quel à chaque retry. `FlowersService.create` déduplique sur
    * (owner, clientId) et renvoie la fleur existante au lieu d'un doublon quand la
    * réponse d'un push précédent a été perdue. On échoue tôt par item : un item
@@ -77,6 +93,7 @@ export class SyncService {
         ownerId,
         item,
         item.localId,
+        { allowDeletedIdempotency: true },
       );
       results.push({ localId: item.localId, ...created });
     }

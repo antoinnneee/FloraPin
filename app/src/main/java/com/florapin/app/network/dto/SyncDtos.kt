@@ -40,4 +40,5 @@ data class SyncPushItemResult(
     val localId: String,
     val flower: FlowerDto,
     val upload: PresignedUpload,
+    val deleted: Boolean = false,
 )

@@ -1,11 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, QueryFailedError, Repository } from 'typeorm';
 import { CryptoService } from '../crypto/crypto.service';
 import { FlowerKey } from '../crypto/flower-key.entity';
 import {
@@ -87,6 +88,7 @@ export interface FlowerResponse {
 export interface CreateFlowerResult {
   flower: FlowerResponse;
   upload: PresignedUpload;
+  deleted?: boolean;
 }
 
 @Injectable()
@@ -137,6 +139,7 @@ export class FlowersService {
     ownerId: string,
     dto: CreateFlowerDto,
     clientId?: string,
+    options?: { allowDeletedIdempotency?: boolean },
   ): Promise<CreateFlowerResult> {
     const hasLat = dto.latitude !== undefined;
     const hasLng = dto.longitude !== undefined;
@@ -150,10 +153,16 @@ export class FlowersService {
       const existing = await this.flowers.findOne({
         where: { ownerId, clientId },
         relations: { speciesRef: true },
+        withDeleted: true,
       });
       if (existing) {
-        const upload = await this.storage.presignUpload(existing.imageKey);
-        return { flower: await this.toResponse(existing, ownerId), upload };
+        return this.resolveExistingByClientId(
+          ownerId,
+          dto,
+          clientId,
+          existing,
+          options,
+        );
       }
     }
 
@@ -183,7 +192,32 @@ export class FlowersService {
       encryptedGps: isE2ee ? (dto.encryptedGps ?? null) : null,
     });
 
-    const saved = await this.flowers.save(entity);
+    let saved: Flower;
+    try {
+      saved = await this.flowers.save(entity);
+    } catch (error) {
+      const pgCode =
+        error instanceof QueryFailedError
+          ? (error.driverError as { code?: string } | undefined)?.code
+          : undefined;
+      if (clientId && pgCode === '23505') {
+        const existing = await this.flowers.findOne({
+          where: { ownerId, clientId },
+          relations: { speciesRef: true },
+          withDeleted: true,
+        });
+        if (existing) {
+          return this.resolveExistingByClientId(
+            ownerId,
+            dto,
+            clientId,
+            existing,
+            options,
+          );
+        }
+      }
+      throw error;
+    }
     if (isE2ee && dto.wrappedContentKey && this.crypto) {
       await this.crypto.upsertOwnerKey(
         saved.id,
@@ -203,6 +237,33 @@ export class FlowersService {
     );
     const upload = await this.storage.presignUpload(imageKey);
     return { flower: await this.toResponse(saved, ownerId), upload };
+  }
+
+  private async resolveExistingByClientId(
+    ownerId: string,
+    dto: CreateFlowerDto,
+    clientId: string,
+    existing: Flower,
+    options?: { allowDeletedIdempotency?: boolean },
+  ): Promise<CreateFlowerResult> {
+    const capturedAt = Date.parse(dto.takenAt);
+    if (/^\d+$/.test(clientId) && existing.takenAt.getTime() !== capturedAt) {
+      // Un autre appareil a déjà utilisé ce compteur Room. Isoler la
+      // création et ses reprises, sans renvoyer la cible d'upload initiale.
+      return this.create(ownerId, dto, `legacy:${clientId}:${capturedAt}`, options);
+    }
+    const upload = await this.storage.presignUpload(existing.imageKey);
+    if (existing.deletedAt) {
+      if (options?.allowDeletedIdempotency) {
+        return {
+          flower: await this.toResponse(existing, ownerId),
+          upload,
+          deleted: true,
+        };
+      }
+      throw new ConflictException('Cette capture a déjà été supprimée.');
+    }
+    return { flower: await this.toResponse(existing, ownerId), upload };
   }
 
   async getById(ownerId: string, id: string): Promise<FlowerResponse> {

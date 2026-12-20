@@ -7,6 +7,8 @@ choix par défaut ; `production` doit rester protégée par une approbation GitH
 
 ## Garde-fous
 
+- Le titre `Play <piste> <statut> <tag>` sert au [sélecteur de déploiement](../deploy/play-version.sh).
+  Conserver ce format ou mettre à jour le sélecteur et ses tests en même temps.
 - Le workflow accepte uniquement un tag SemVer `vMAJEUR.MINEUR.CORRECTIF`.
 - Le tag doit correspondre exactement au commit extrait et à `versionName`.
 - L'AAB doit être signé et son `mapping.txt` R8 doit exister.

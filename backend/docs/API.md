@@ -198,7 +198,19 @@ Réponse `GET /sync` :
   "deletedIds": [ "uuid", "uuid" ] }
 ```
 Conflits : **last-write-wins** sur `updated_at` au POC. Le client renvoie ensuite
-`since = serverTime` au cycle suivant.
+`since = serverTime` au cycle suivant. La borne est inclusive et déterminée
+avant lecture par PostgreSQL, en tenant compte des transactions encore ouvertes
+du rôle applicatif. Une fiche ou une suppression peut donc être renvoyée de
+nouveau. Appliquer le delta par identifiant serveur. Les changements de photos
+secondaires modifient aussi la date de la fiche.
+
+Dans le delta du propriétaire, `flowers[].clientId` est une chaîne facultative
+ou nulle correspondant au `localId` de création. Un client ancien peut ignorer
+ce champ. Les nouvelles captures Android utilisent un UUID conservé hors ligne.
+Les anciens compteurs numériques restent acceptés. En cas de numéro réutilisé
+à une autre date, le serveur distingue les deux créations et renvoie le numéro
+d’origine au client. La date seule ne suffit jamais à supprimer une fiche.
+Une tentative de recréation avec la clé d’une capture déjà supprimée via `POST /flowers` renvoie 409 ; dans un lot `POST /sync/flowers`, l’élément concerné renvoie `deleted: true` afin de ne pas interrompre le reste du lot.
 
 `POST /sync/flowers` prend `{ items: [ { ...CreateFlower, localId } ] }` et crée
 une fleur par élément, en renvoyant pour chacune le mapping `localId` → fleur
@@ -322,7 +334,7 @@ Remplace Google Play In-App Updates : l'application Android interroge ce service
 auto-hébergé au démarrage (sans identifiant utilisateur ni appareil) et affiche
 l'alerte de mise à jour avec notes de version lorsque `latestVersionCode` dépasse
 la version installée. Synchronisé automatiquement au déploiement (`deploy/deploy.sh`
-extrait `versionCode`/`versionName` de `app/build.gradle.kts` vers `backend/app-version.json`,
+extrait `versionCode` et `versionName` du tag sélectionné par le [workflow Play](../../deploy/README.md#déploiement-automatisé-deploysh) vers `backend/app-version.json`,
 embarqué dans l'image Docker) et au démarrage du serveur (`OnApplicationBootstrap`),
 sans jamais écraser une version plus récente déjà renseignée via la console
 `/api/v1/admin/dashboard`.

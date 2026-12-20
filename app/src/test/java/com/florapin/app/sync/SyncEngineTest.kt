@@ -39,6 +39,24 @@ private class FakeDao : FlowerDao {
         store.values.filter { it.deletedAt == null }.sortedByDescending { it.createdAt }.take(limit)
     override suspend fun pendingDownloads() =
         store.values.filter { it.mediaPendingDownload && it.deletedAt == null }.mapNotNull { it.serverId }
+    override suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) {
+        store.values.find { it.serverId == serverId }?.let {
+            store[it.id] = it.copy(mediaPendingDownload = pending)
+        }
+    }
+    override suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteImageUrl: String,
+        remoteThumbnailUrl: String?,
+    ) {
+        store.values.find { it.serverId == serverId }?.let {
+            store[it.id] = it.copy(
+                remoteImageUrl = remoteImageUrl,
+                remoteThumbnailUrl = remoteThumbnailUrl,
+                mediaPendingDownload = false,
+            )
+        }
+    }
     override fun observeById(id: Long): Flow<FlowerEntity?> = flowOf(store[id])
     override fun observeBySpecies(
         speciesId: String?,
@@ -93,7 +111,12 @@ private class FakeDao : FlowerDao {
     }
     override suspend fun softDeleteByServerId(serverId: String, deletedAt: Long) {
         store.values.find { it.serverId == serverId }?.let {
-            store[it.id] = it.copy(deletedAt = deletedAt, syncState = SyncState.SYNCED.name)
+            store[it.id] = it.copy(
+                deletedAt = deletedAt,
+                syncState = SyncState.SYNCED.name,
+                imagePath = "",
+                mediaPendingDownload = false,
+            )
         }
     }
     override suspend fun countActive(): Int = 0
@@ -621,8 +644,8 @@ class SyncEngineTest {
             now = { 5_000L },
         )
 
-        val error = runCatching { engine.push() }.exceptionOrNull()
-        org.junit.Assert.assertTrue(error is IllegalStateException)
+        engine.push()
+        assertEquals(SyncState.FAILED.name, dao.store.getValue(captureId).syncState)
         assertEquals("srv-dup", dao.store.getValue(phantomId).serverId)
         assertNull(dao.store.getValue(captureId).serverId)
         assertEquals("/p.jpg", dao.store.getValue(captureId).imagePath)
@@ -1112,5 +1135,382 @@ class SyncEngineTest {
         engine.push()
 
         assertEquals(true, dao.store[id]!!.imagePendingUpload)
+    }
+
+    @Test
+    fun pull_retriesOn404SoftDeletesAndOn403ClearsPendingDownload() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val goneId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = 100L,
+                serverId = "srv-404",
+                syncState = SyncState.SYNCED.name,
+                mediaPendingDownload = true,
+            ),
+        )
+        val forbiddenId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = 200L,
+                serverId = "srv-403",
+                syncState = SyncState.SYNCED.name,
+                mediaPendingDownload = true,
+            ),
+        )
+        val flowersApi = object : FlowersApi by FakeFlowersApi() {
+            override suspend fun get(id: String): FlowerDto {
+                val code = if (id == "srv-404") 404 else 403
+                throw retrofit2.HttpException(
+                    retrofit2.Response.error<FlowerDto>(code, "".toResponseBody()),
+                )
+            }
+        }
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(
+                pullResponse = SyncPullResponse("t", emptyList(), emptyList()),
+            ),
+            flowersApi = flowersApi,
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            now = { 9_000L },
+        )
+
+        engine.pull()
+
+        assertNotNull(dao.store[goneId]!!.deletedAt)
+        assertEquals(false, dao.store[forbiddenId]!!.mediaPendingDownload)
+        assertEquals(emptyList<String>(), dao.pendingDownloads())
+    }
+
+    @Test
+    fun pull_permanentlyUnavailableMediaDoesNotRemainPendingDownload() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(
+                pullResponse = SyncPullResponse(
+                    serverTime = "2026-06-21T12:00:00Z",
+                    flowers = listOf(dto("srv-missing-obj", "2026-06-21T11:00:00Z")),
+                    deletedIds = emptyList(),
+                ),
+            ),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            cacheRemoteImageResult = { _, _ -> ImageCacheResult.PermanentlyUnavailable },
+        )
+
+        engine.pull()
+
+        assertEquals(false, dao.store.values.single().mediaPendingDownload)
+        assertEquals(emptyList<String>(), dao.pendingDownloads())
+    }
+
+    @Test
+    fun pull_e2eeFlowerWithoutAvailableKeyDoesNotRemainPendingDownload() = runBlocking {
+        com.florapin.app.crypto.MediaKeyRegistry.clear()
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(
+                pullResponse = SyncPullResponse(
+                    serverTime = "2026-06-21T12:00:00Z",
+                    flowers = listOf(
+                        dto("srv-e2ee-locked", "2026-06-21T11:00:00Z").copy(
+                            encryptionVersion = 1,
+                            encryptedPayload = "cipher",
+                            wrappedContentKey = "wrapped-for-other-key",
+                        ),
+                    ),
+                    deletedIds = emptyList(),
+                ),
+            ),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            identityKeyPairProvider = { null },
+        )
+
+        engine.pull()
+
+        assertEquals(false, dao.store.values.single().mediaPendingDownload)
+        assertEquals(emptyList<String>(), dao.pendingDownloads())
+    }
+
+    @Test
+    fun pushThenPull_doesNotRedownloadJustUploadedImageWhenRemoteUrlSaved() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val localId = dao.insert(
+            FlowerEntity(
+                imagePath = "/local/photo.webp",
+                createdAt = 1_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = 1_000L,
+            ),
+        )
+        val uploadedUrl = "https://cdn.example/hash123.webp?sig=1"
+        val renewedUrl = "https://cdn.example/hash123.webp?sig=2"
+        val syncApi = FakeSyncApi(
+            pushResults = listOf(
+                SyncPushItemResult(
+                    localId = dao.store.getValue(localId).clientId,
+                    flower = dto("srv-up", "2026-06-21T10:00:00Z").copy(imageUrl = uploadedUrl),
+                    upload = PresignedUpload("https://upload", "PUT", 600),
+                ),
+            ),
+            pullResponse = SyncPullResponse(
+                serverTime = "2026-06-21T12:00:00Z",
+                flowers = listOf(dto("srv-up", "2026-06-21T10:00:00Z").copy(imageUrl = renewedUrl)),
+                deletedIds = emptyList(),
+            ),
+        )
+        var downloadCalls = 0
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = syncApi,
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { serverId, _ ->
+                repo.updateRemoteMediaUrls(serverId, uploadedUrl, null)
+            },
+            lastSyncStore = FakeLastSync(),
+            cacheRemoteImageResult = { _, _ ->
+                downloadCalls++
+                ImageCacheResult.TransientFailure
+            },
+            now = { 5_000L },
+        )
+
+        engine.sync()
+
+        assertEquals(0, downloadCalls)
+        assertEquals(false, dao.store[localId]!!.mediaPendingDownload)
+        assertEquals(emptyList<String>(), dao.pendingDownloads())
+    }
+
+    @Test
+    fun push_deletedResultPurgesLocalCaptureWithoutBlockingBatch() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val deletedLocalId = dao.insert(
+            FlowerEntity(
+                imagePath = "/photos/deleted.webp",
+                createdAt = 1_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = 1_000L,
+            ),
+        )
+        val validLocalId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = 2_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = 2_000L,
+            ),
+        )
+        val deletedFiles = mutableListOf<String>()
+        val uploaded = mutableListOf<String>()
+        val shared = mutableListOf<String>()
+        val syncApi = FakeSyncApi(
+            pushResults = listOf(
+                SyncPushItemResult(
+                    localId = dao.store.getValue(deletedLocalId).clientId,
+                    flower = dto("srv-deleted", "2026-06-21T10:00:00Z"),
+                    upload = PresignedUpload("https://upload", "PUT", 600),
+                    deleted = true,
+                ),
+                SyncPushItemResult(
+                    localId = dao.store.getValue(validLocalId).clientId,
+                    flower = dto("srv-ok", "2026-06-21T10:00:01Z"),
+                    upload = PresignedUpload("https://upload", "PUT", 600),
+                ),
+            ),
+        )
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = syncApi,
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { id, _ -> uploaded += id },
+            lastSyncStore = FakeLastSync(),
+            autoShareFlower = { id -> shared += id },
+            deleteUnusedFile = { path -> deletedFiles += path },
+        )
+
+        engine.push()
+
+        assertNull(dao.store[deletedLocalId])
+        assertEquals(listOf("/photos/deleted.webp"), deletedFiles)
+        assertEquals(emptyList<String>(), uploaded)
+        assertEquals(listOf("srv-ok"), shared)
+        assertEquals("srv-ok", dao.store.getValue(validLocalId).serverId)
+        assertEquals(SyncState.SYNCED.name, dao.store.getValue(validLocalId).syncState)
+    }
+
+    @Test
+    fun push_legacyCollisionRegeneratesUuidWithoutBlockingOtherItems() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val takenAtA = java.time.Instant.parse("2026-06-21T09:00:00Z").toEpochMilli()
+        val takenAtB = java.time.Instant.parse("2026-06-21T09:05:00Z").toEpochMilli()
+        val legacyId = dao.insert(
+            FlowerEntity(
+                clientId = "1",
+                imagePath = "/photos/legacy.webp",
+                createdAt = takenAtB,
+                syncState = SyncState.PENDING.name,
+                updatedAt = takenAtB,
+            ),
+        )
+        val otherId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = takenAtB + 1_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = takenAtB + 1_000L,
+            ),
+        )
+        val syncApi = FakeSyncApi(
+            pushResults = listOf(
+                SyncPushItemResult(
+                    localId = "1",
+                    flower = dto("srv-old", "2026-06-21T09:00:00Z"),
+                    upload = PresignedUpload("https://upload", "PUT", 600),
+                ),
+                SyncPushItemResult(
+                    localId = dao.store.getValue(otherId).clientId,
+                    flower = dto("srv-other", "2026-06-21T09:05:01Z"),
+                    upload = PresignedUpload("https://upload", "PUT", 600),
+                ),
+            ),
+        )
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = syncApi,
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+        )
+
+        engine.push()
+
+        val legacy = dao.store.getValue(legacyId)
+        assertEquals(SyncState.FAILED.name, legacy.syncState)
+        assertNull(legacy.serverId)
+        assertEquals("/photos/legacy.webp", legacy.imagePath)
+        org.junit.Assert.assertNotEquals("1", legacy.clientId)
+        assertEquals("srv-other", dao.store.getValue(otherId).serverId)
+        assertEquals(SyncState.SYNCED.name, dao.store.getValue(otherId).syncState)
+        assertNotNull(takenAtA)
+    }
+
+    @Test
+    fun push_chunkHttp409FallsBackPerItemAndIsolatesConflict() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val badId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = 1_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = 1_000L,
+            ),
+        )
+        val goodId = dao.insert(
+            FlowerEntity(
+                imagePath = "",
+                createdAt = 2_000L,
+                syncState = SyncState.PENDING.name,
+                updatedAt = 2_000L,
+            ),
+        )
+        val badClientId = dao.store.getValue(badId).clientId
+        val conflictApi = object : SyncApi {
+            override suspend fun pull(since: String?) =
+                SyncPullResponse("t", emptyList(), emptyList())
+            override suspend fun push(body: SyncPushRequest): List<SyncPushItemResult> {
+                if (body.items.any { it.localId == badClientId }) {
+                    throw retrofit2.HttpException(
+                        retrofit2.Response.error<Any>(409, "".toResponseBody(null)),
+                    )
+                }
+                return body.items.map { item ->
+                    SyncPushItemResult(
+                        localId = item.localId,
+                        flower = dto("srv-good", "2026-06-21T10:00:00Z"),
+                        upload = PresignedUpload("https://upload", "PUT", 600),
+                    )
+                }
+            }
+        }
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = conflictApi,
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+        )
+
+        engine.push()
+
+        assertEquals(SyncState.FAILED.name, dao.store.getValue(badId).syncState)
+        assertNull(dao.store.getValue(badId).serverId)
+        assertEquals(SyncState.SYNCED.name, dao.store.getValue(goodId).syncState)
+        assertEquals("srv-good", dao.store.getValue(goodId).serverId)
+    }
+
+    @Test
+    fun pull_cleansReplacedAndRemotelyDeletedFiles() = runBlocking {
+        val dao = FakeDao()
+        val repo = FlowerRepository(dao)
+        val replacedId = dao.insert(
+            FlowerEntity(
+                serverId = "srv-replace",
+                imagePath = "/photos/old-cover.webp",
+                remoteImageUrl = "https://cdn.example/v1.webp?sig=1",
+                createdAt = 1_000L,
+                syncState = SyncState.SYNCED.name,
+                updatedAt = 1_000L,
+            ),
+        )
+        val deletedId = dao.insert(
+            FlowerEntity(
+                serverId = "srv-gone",
+                imagePath = "/photos/gone-cover.webp",
+                createdAt = 2_000L,
+                syncState = SyncState.SYNCED.name,
+                updatedAt = 2_000L,
+            ),
+        )
+        val deletedFiles = mutableListOf<String>()
+        val engine = SyncEngine(
+            repository = repo,
+            syncApi = FakeSyncApi(
+                pullResponse = SyncPullResponse(
+                    serverTime = "2026-06-21T12:00:00Z",
+                    flowers = listOf(
+                        dto("srv-replace", "2026-06-21T11:00:00Z")
+                            .copy(imageUrl = "https://cdn.example/v2.webp?sig=2"),
+                    ),
+                    deletedIds = listOf("srv-gone"),
+                ),
+            ),
+            flowersApi = FakeFlowersApi(),
+            uploadFlowerImage = { _, _ -> },
+            lastSyncStore = FakeLastSync(),
+            cacheRemoteImageResult = { _, _ -> ImageCacheResult.Cached("/photos/new-cover.webp") },
+            deleteUnusedFile = { path -> deletedFiles += path },
+        )
+
+        engine.pull()
+
+        assertEquals("/photos/new-cover.webp", dao.store.getValue(replacedId).imagePath)
+        assertEquals("", dao.store.getValue(deletedId).imagePath)
+        assertEquals(false, dao.store.getValue(deletedId).mediaPendingDownload)
+        assertEquals(listOf("/photos/old-cover.webp", "/photos/gone-cover.webp"), deletedFiles)
     }
 }

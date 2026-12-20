@@ -3,10 +3,13 @@ package com.florapin.app.map
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.crypto.FlowerCryptoMapper
+import com.florapin.app.crypto.IdentityKeyPair
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.network.NetworkModule
 import com.florapin.app.network.api.FeedApi
 import com.florapin.app.network.auth.EncryptedTokenStore
+import com.florapin.app.network.auth.identityKeyPair
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.fullPhotoUrls
 import com.florapin.app.network.dto.previewPhotoUrls
@@ -61,9 +64,10 @@ data class FlowerMarker(
 class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = FlowerRepository.from(application)
-    private val currentUserId: String? = EncryptedTokenStore(application).userId()
+    private val tokenStore = EncryptedTokenStore(application)
+    private val currentUserId: String? = tokenStore.userId()
     private val feedApi: FeedApi =
-        NetworkModule.createAuthenticated(EncryptedTokenStore(application)).feed
+        NetworkModule.createAuthenticated(tokenStore).feed
 
     private val _dateFilter = MutableStateFlow(DateFilter.ALL)
     val dateFilter: StateFlow<DateFilter> = _dateFilter.asStateFlow()
@@ -136,15 +140,22 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun loadFriendMarkers() {
         viewModelScope.launch {
-            runCatching { feedApi.getFeed() }
-                .onSuccess { flowers -> _friendMarkers.value = flowers.toFriendMarkers() }
+            val keyPair = tokenStore.identityKeyPair()
+            runCatching {
+                feedApi.getFeed().map { FlowerCryptoMapper.decryptFlower(it, keyPair) }
+            }.onSuccess { flowers -> _friendMarkers.value = flowers.toFriendMarkers() }
         }
     }
 }
 
-/** Projette les fleurs du flux en marqueurs non navigables (celles sans GPS exclues). */
-private fun List<FlowerDto>.toFriendMarkers(): List<FlowerMarker> =
-    mapNotNull { dto ->
+/** Déchiffre les fleurs E2EE du flux puis projette celles qui ont des coordonnées GPS. */
+internal fun List<FlowerDto>.toFriendMarkers(keyPair: IdentityKeyPair? = null): List<FlowerMarker> =
+    mapNotNull { raw ->
+        val dto = if (keyPair != null && raw.encryptionVersion == 1) {
+            FlowerCryptoMapper.decryptFlower(raw, keyPair)
+        } else {
+            raw
+        }
         val lat = dto.latitude
         val lng = dto.longitude
         if (lat != null && lng != null) {

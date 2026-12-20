@@ -30,6 +30,11 @@ class PhotoSyncEngine(
      */
     private val cacheRemoteImage: suspend (photoServerId: String, url: String) -> String? =
         { _, _ -> null },
+    private val cacheRemoteImageResult: (suspend (photoServerId: String, url: String) -> ImageCacheResult)? =
+        null,
+    private val deleteUnusedFile: suspend (String) -> Unit = { path ->
+        runCatching { PhotoStorage.deleteWithThumbnail(path) }
+    },
 ) {
     /**
      * Pousse les photos locales en attente, pour les fleurs déjà synchronisées
@@ -122,10 +127,10 @@ class PhotoSyncEngine(
      */
     suspend fun purgeForFlower(flowerLocalId: Long) {
         photos.allForFlower(flowerLocalId).forEach { photo ->
-            if (photo.imagePath.isNotEmpty()) {
-                runCatching { PhotoStorage.deleteWithThumbnail(photo.imagePath) }
-            }
             photos.hardDelete(photo.id)
+            if (photo.imagePath.isNotEmpty()) {
+                deleteUnusedFile(photo.imagePath)
+            }
         }
     }
 
@@ -134,24 +139,49 @@ class PhotoSyncEngine(
      * couverture (représentée par l'image principale de la fleur) et ne touche
      * pas aux photos locales encore en attente (PENDING).
      */
-    suspend fun reconcile(flowerLocalId: Long, remote: List<PhotoDto>): Boolean {
+    suspend fun reconcile(
+        flowerLocalId: Long,
+        remote: List<PhotoDto>,
+        skipDownloads: Boolean = false,
+    ): Boolean {
         var complete = true
+        val cache: suspend (String, String) -> ImageCacheResult =
+            cacheRemoteImageResult ?: { id, url ->
+                cacheRemoteImage(id, url)?.let(ImageCacheResult::Cached)
+                    ?: ImageCacheResult.TransientFailure
+            }
         val additional = remote.filter { !it.isCover }
         for (dto in additional) {
             val existing = photos.findByServerId(dto.id)
             if (existing != null && existing.syncState != SyncState.SYNCED.name) continue
             val previousPath = existing?.imagePath.orEmpty()
-            val path = resolveRemoteImage(
-                dto.id, dto.url, existing?.remoteUrl, previousPath,
-                existing?.imagePendingUpload == true, cacheRemoteImage,
-            )
-            if (path == null) complete = false
+            val imageResult = if (skipDownloads && dto.url.isNotBlank()) {
+                ImageCacheResult.PermanentlyUnavailable
+            } else {
+                resolveRemoteImageResult(
+                    dto.id,
+                    dto.url,
+                    existing?.remoteUrl,
+                    previousPath,
+                    existing?.imagePendingUpload == true,
+                    cache,
+                )
+            }
+            val path = (imageResult as? ImageCacheResult.Cached)?.path
+            val mediaPending = imageResult is ImageCacheResult.TransientFailure
+            if (mediaPending) complete = false
             val merged = (existing?.let { dto.applyTo(it) } ?: dto.toEntity(flowerLocalId)).copy(
                 imagePath = path ?: previousPath,
-                remoteUrl = if (path == null && previousPath.isNotEmpty()) existing?.remoteUrl else dto.url,
+                remoteUrl = if (mediaPending && previousPath.isNotEmpty()) existing?.remoteUrl else dto.url,
             )
-            if (existing == null) photos.insert(merged)
-            else if (photos.findByServerId(dto.id) == existing) photos.update(merged)
+            if (existing == null) {
+                photos.insert(merged)
+            } else if (photos.findByServerId(dto.id) == existing) {
+                photos.update(merged)
+                if (path != null && previousPath.isNotEmpty() && path != previousPath) {
+                    deleteUnusedFile(previousPath)
+                }
+            }
         }
         // Photos synchronisées disparues du serveur : suppression locale.
         val serverIds = additional.map { it.id }.toSet()
@@ -162,7 +192,12 @@ class PhotoSyncEngine(
                     !it.imagePendingUpload &&
                     it.syncState == SyncState.SYNCED.name
             }
-            .forEach { photos.hardDelete(it.id) }
+            .forEach {
+                photos.hardDelete(it.id)
+                if (it.imagePath.isNotEmpty()) {
+                    deleteUnusedFile(it.imagePath)
+                }
+            }
         return complete
     }
 }

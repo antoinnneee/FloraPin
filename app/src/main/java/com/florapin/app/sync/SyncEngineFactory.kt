@@ -6,6 +6,7 @@ import com.florapin.app.crypto.CryptoEngine
 import com.florapin.app.crypto.KeyDistributionEngine
 import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.data.AlbumRepository
+import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.PhotoRepository
 import com.florapin.app.network.NetworkModule
@@ -31,10 +32,22 @@ object SyncEngineFactory {
     fun create(context: Context, tokenStore: TokenStore): SyncEngine {
         val apis = NetworkModule.createAuthenticated(tokenStore)
         val flowerRepo = FlowerRepository.from(context)
+        val photoRepo = PhotoRepository.from(context)
         val keyDistEngine = KeyDistributionEngine(apis.crypto, tokenStore)
+        val db = FloraDatabase.getInstance(context)
+        val photosDir = PhotoStorage.photosDir(context)
+        val photosRoot = photosDir.canonicalFile.toPath()
+        val deleteUnusedFile: suspend (String) -> Unit = { path ->
+            runCatching {
+                val target = File(path).canonicalFile.toPath()
+                if (target.startsWith(photosRoot) && !db.photoFileReferencesDao().contains(path)) {
+                    PhotoStorage.deleteWithThumbnail(path)
+                }
+            }
+        }
         val imageCacher = ImageCacher(
             client = OkHttpClient(),
-            targetDir = PhotoStorage.photosDir(context),
+            targetDir = photosDir,
         )
         return SyncEngine(
             repository = flowerRepo,
@@ -56,9 +69,11 @@ object SyncEngineFactory {
                         urls = listOf(updated.imageUrl, updated.thumbnailUrl),
                     )
                 }
+                flowerRepo.updateRemoteMediaUrls(serverId, updated.imageUrl, updated.thumbnailUrl)
             },
             lastSyncStore = PrefsLastSyncStore(context),
             cacheRemoteImage = { serverId, url -> imageCacher.cache(serverId, url) },
+            cacheRemoteImageResult = { serverId, url -> imageCacher.cacheResult(serverId, url) },
             autoShareFlower = { serverId -> autoShare(context, apis.shares, serverId) },
             albumSync = AlbumSyncEngine(
                 albums = AlbumRepository.from(context),
@@ -71,7 +86,7 @@ object SyncEngineFactory {
                 identityKeyPairProvider = { tokenStore.identityKeyPair() },
             ),
             photoSync = PhotoSyncEngine(
-                photos = PhotoRepository.from(context),
+                photos = photoRepo,
                 photosApi = apis.photos,
                 uploadPhotoImage = { flowerServerId, photoServerId, file ->
                     ensureUploadableWebp(file)
@@ -90,13 +105,19 @@ object SyncEngineFactory {
                             urls = listOf(photoDto.url, photoDto.thumbnailUrl),
                         )
                     }
+                    photoRepo.updateRemoteMediaUrls(photoServerId, photoDto.url, photoDto.thumbnailUrl)
                 },
                 cacheRemoteImage = { photoServerId, url ->
                     imageCacher.cache(photoServerId, url)
                 },
+                cacheRemoteImageResult = { photoServerId, url ->
+                    imageCacher.cacheResult(photoServerId, url)
+                },
+                deleteUnusedFile = deleteUnusedFile,
             ),
             identityKeyPairProvider = { tokenStore.identityKeyPair() },
             onSyncComplete = { keyDistEngine.syncPendingGrants() },
+            deleteUnusedFile = deleteUnusedFile,
         )
     }
 

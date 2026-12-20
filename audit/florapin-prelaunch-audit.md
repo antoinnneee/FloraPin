@@ -16,7 +16,7 @@
 - **Nom de domaine** : `florapin.pattounecorp.ovh` conservé pour la V1 publique (pas de migration DNS).
 - **Qualité photo V1** : profil haute qualité (Premium) offert à tous les comptes en V1 (`PREMIUM_FOR_ALL_V1 = true`).
 - **Identification automatique (Pl@ntNet)** : **supprimée définitivement** ; l'identification est 100 % collaborative entre amis.
-- **Réinitialisation de mot de passe** : demande par email vers `contact@florapin.pattounecorp.ovh` + génération manuelle d'un code à usage unique (48 h) dans la console d'administration en attendant l'envoi SMTP automatique.
+- **Réinitialisation de mot de passe** : demande par email vers `pattounecorp@gmail.com` + génération manuelle d'un code à usage unique (48 h) dans la console d'administration en attendant l'envoi SMTP automatique.
 
 ### Tableau de bord de santé mesuré
 
@@ -106,7 +106,7 @@ Le 9 décembre 2026, deux sources distinctes ont consommé des compteurs API sé
 ---
 
 #### C5. Réinitialisation manuelle validée et App Links prêts pour la release
-- ✅ **Résolu — Flux manuel complet** : [ForgotPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ForgotPasswordScreen.kt) ouvre un email prérempli vers `contact@florapin.pattounecorp.ovh` (+ copie de l'adresse) et donne un accès direct à [ResetPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ResetPasswordScreen.kt) pour coller le code reçu.
+- ✅ **Résolu — Flux manuel complet** : [ForgotPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ForgotPasswordScreen.kt) ouvre un email prérempli vers `pattounecorp@gmail.com` (+ copie de l'adresse) et donne un accès direct à [ResetPasswordScreen.kt](file:///c:/Users/Antoine/Documents/FloraPin/app/src/main/java/com/florapin/app/auth/ResetPasswordScreen.kt) pour coller le code reçu.
 - ✅ **Résolu — Génération admin** : `POST /api/v1/admin/password-resets` ([admin.controller.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/admin/admin.controller.ts#L42-L48), [auth.service.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/auth/auth.service.ts#L150-L185)) + panneau dédié dans [dashboard.html.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/admin/dashboard.html.ts) (code 48 h, révocation des anciens jetons, copie du code / lien / réponse email).
 - ✅ **Recette de l’API déployée le 10 décembre.** Création d’un compte éphémère, génération d’un code administrateur valable 48 h, réinitialisation, connexion avec le nouveau mot de passe, refus de l’ancien mot de passe et du code déjà utilisé, puis suppression du compte de recette.
 - ✅ **Résolu — Sécurité logs & port SMTP** : [stub-mail.sender.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/mail/stub-mail.sender.ts) ne loggue plus les corps/jetons en production ; `SMTP_PORT` converti avec `Number(...)` dans [mail.module.ts](file:///c:/Users/Antoine/Documents/FloraPin/backend/src/mail/mail.module.ts#L32) ; `@Throttle` (10 req/min) ajouté sur `reset-password` et `email/verify`.

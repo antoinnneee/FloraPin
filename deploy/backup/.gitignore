@@ -1,0 +1,9 @@
+/wheels/
+/config/
+/cache/
+*.dump
+*.tar.gz
+*.zip
+rclone.conf
+password
+__pycache__/

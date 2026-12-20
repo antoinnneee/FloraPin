@@ -158,7 +158,8 @@ CREATE INDEX IF NOT EXISTS idx_species_scientific_name
 CREATE TABLE IF NOT EXISTS flowers (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    -- Identifiant local stable envoyé par le client au push (sync — NODE-19).
+    -- UUID client ou clé historique (numéro Room, éventuellement qualifié
+    -- par la date de capture en cas de réutilisation sur une autre installation).
     -- Rend POST /sync/flowers idempotent : un re-push retombe sur la fleur
     -- existante au lieu d'en créer un doublon (cf. albums.client_id).
     client_id   TEXT,

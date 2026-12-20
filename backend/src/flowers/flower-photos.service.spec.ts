@@ -17,6 +17,7 @@ import { Flower } from './flower.entity';
 
 class FakeFlowerRepo {
   store = new Map<string, Flower>();
+  touched: { id: string; updatedAt: unknown }[] = [];
   seed(ownerId: string): Flower {
     const f = { id: randomUUID(), ownerId, imageKey: 'cover' } as Flower;
     this.store.set(f.id, f);
@@ -29,6 +30,25 @@ class FakeFlowerRepo {
   async update(id: string, patch: Partial<Flower>) {
     const f = this.store.get(id);
     if (f) this.store.set(id, { ...f, ...patch });
+  }
+  createQueryBuilder() {
+    let setPatch: Record<string, unknown> = {};
+    let targetId = '';
+    const qb = {
+      update: () => qb,
+      set: (patch: Record<string, unknown>) => {
+        setPatch = patch;
+        return qb;
+      },
+      where: (_expr: string, params: { id: string }) => {
+        targetId = params.id;
+        return qb;
+      },
+      execute: async () => {
+        this.touched.push({ id: targetId, updatedAt: setPatch.updatedAt });
+      },
+    };
+    return qb;
   }
 }
 
@@ -112,6 +132,34 @@ describe('FlowerPhotosService', () => {
 
     expect(second.photo.isCover).toBe(false);
     expect(second.photo.position).toBe(1);
+  });
+
+  it('signale un remplacement de photo secondaire dans le delta de la fleur avec CURRENT_TIMESTAMP', async () => {
+    const flower = flowers.seed(OWNER);
+    await service.add(OWNER, flower.id);
+    const other = await service.add(OWNER, flower.id);
+    flowers.touched = [];
+    await service.uploadImage(OWNER, flower.id, other.photo.id, Buffer.from('a'), Buffer.from('b'));
+    expect(flowers.touched).toHaveLength(1);
+    expect(flowers.touched[0].id).toBe(flower.id);
+    expect(typeof flowers.touched[0].updatedAt).toBe('function');
+    expect((flowers.touched[0].updatedAt as () => string)()).toBe('CURRENT_TIMESTAMP');
+    expect(flowers.store.get(flower.id)!.imageKey).toBe('cover');
+  });
+
+  it('utilise CURRENT_TIMESTAMP pour add, remove et reorder', async () => {
+    const flower = flowers.seed(OWNER);
+    const a = await service.add(OWNER, flower.id);
+    const b = await service.add(OWNER, flower.id);
+    await service.reorder(OWNER, flower.id, [b.photo.id, a.photo.id]);
+    await service.remove(OWNER, flower.id, b.photo.id);
+
+    expect(flowers.touched).toHaveLength(4);
+    for (const entry of flowers.touched) {
+      expect(entry.id).toBe(flower.id);
+      expect(typeof entry.updatedAt).toBe('function');
+      expect((entry.updatedAt as () => string)()).toBe('CURRENT_TIMESTAMP');
+    }
   });
 
   it('change la couverture et met à jour image_key de la fleur', async () => {

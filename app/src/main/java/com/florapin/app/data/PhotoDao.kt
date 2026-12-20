@@ -63,6 +63,17 @@ interface PhotoDao {
     @Query("UPDATE flower_photos SET imagePath = :path WHERE id = :id")
     suspend fun setImagePath(id: Long, path: String)
 
+    /** Met à jour les URLs distantes d'une photo après un upload réussi. */
+    @Query(
+        "UPDATE flower_photos SET remoteUrl = :remoteUrl, " +
+            "remoteThumbnailUrl = :remoteThumbnailUrl WHERE serverId = :serverId",
+    )
+    suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteUrl: String,
+        remoteThumbnailUrl: String?,
+    )
+
     // --- Upload d'image en souffrance (I9) ---
 
     /** Photos synchronisées dont l'upload d'image doit être retenté. */

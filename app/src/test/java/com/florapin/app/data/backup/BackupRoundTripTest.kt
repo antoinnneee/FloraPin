@@ -43,6 +43,8 @@ private class FakeFlowerDao : FlowerDao {
         store.values.filter { it.deletedAt == null }
             .sortedByDescending { it.createdAt }.take(limit)
     override suspend fun pendingDownloads(): List<String> = emptyList()
+    override suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) = Unit
+    override suspend fun updateRemoteMediaUrls(serverId: String, remoteImageUrl: String, remoteThumbnailUrl: String?) = Unit
     override suspend fun insert(flower: FlowerEntity): Long {
         val id = ++seq; store[id] = flower.copy(id = id); return id
     }
@@ -120,6 +122,7 @@ private class FakePhotoDao : PhotoDao {
     override suspend fun pendingSync() = store.values.filter { it.syncState != "SYNCED" }
     override suspend fun markSynced(id: Long, serverId: String) = Unit
     override suspend fun setImagePath(id: Long, path: String) = Unit
+    override suspend fun updateRemoteMediaUrls(serverId: String, remoteUrl: String, remoteThumbnailUrl: String?) = Unit
     override suspend fun pendingImageUploads() = emptyList<PhotoEntity>()
     override suspend fun setImagePendingUpload(id: Long, pending: Boolean) = Unit
 }
@@ -299,5 +302,131 @@ class BackupRoundTripTest {
         val r2 = importer.import(ByteArrayInputStream(bytes.toByteArray()))
         assertEquals(0, r2.flowersAdded)
         assertEquals(1, r2.flowersSkipped)
+    }
+
+    @Test
+    fun exportThenImport_preservesE2eeKeysClientIdAndMarksMissingRemoteMedia() = runBlocking {
+        val flowerDao = FakeFlowerDao()
+        val albumDao = FakeAlbumDao()
+        val photoDao = FakePhotoDao()
+
+        val e2eePendingId = flowerDao.insert(
+            FlowerEntity(
+                imagePath = "",
+                clientId = "uuid-e2ee-1",
+                createdAt = 5_000L,
+                notes = "note confidentielle",
+                syncState = SyncState.PENDING.name,
+                updatedAt = 5_000L,
+                encryptionVersion = 1,
+                contentKeyB64 = "Y29udGVudC1rZXk=",
+                gpsKeyB64 = "Z3BzLWtleQ==",
+            ),
+        )
+        flowerDao.insert(
+            FlowerEntity(
+                imagePath = "",
+                clientId = "uuid-remote-missing",
+                createdAt = 6_000L,
+                serverId = "srv-missing-file",
+                remoteImageUrl = "https://cdn.example/missing.webp",
+                syncState = SyncState.SYNCED.name,
+                updatedAt = 6_000L,
+                mediaPendingDownload = false,
+            ),
+        )
+
+        val bytes = ByteArrayOutputStream()
+        BackupExporter(
+            FlowerRepository(flowerDao),
+            AlbumRepository(albumDao),
+            PhotoRepository(photoDao),
+            now = { 99L },
+        ).export(bytes)
+
+        val df = FakeFlowerDao()
+        val da = FakeAlbumDao()
+        val dp = FakePhotoDao()
+        val result = BackupImporter(
+            FlowerRepository(df),
+            AlbumRepository(da),
+            PhotoRepository(dp),
+            photosDir = tmp.newFolder("photos_e2ee"),
+            tempDir = tmp.newFolder("tmp_e2ee"),
+        ).import(ByteArrayInputStream(bytes.toByteArray()))
+
+        assertEquals(2, result.flowersAdded)
+        val restoredE2ee = df.store.values.single { it.clientId == "uuid-e2ee-1" }
+        assertEquals(1, restoredE2ee.encryptionVersion)
+        assertEquals("Y29udGVudC1rZXk=", restoredE2ee.contentKeyB64)
+        assertEquals("Z3BzLWtleQ==", restoredE2ee.gpsKeyB64)
+        assertEquals(false, restoredE2ee.mediaPendingDownload)
+        assertNotNull(e2eePendingId)
+
+        val restoredRemote = df.store.values.single { it.serverId == "srv-missing-file" }
+        assertEquals("uuid-remote-missing", restoredRemote.clientId)
+        assertEquals(true, restoredRemote.mediaPendingDownload)
+    }
+
+    @Test
+    fun import_legacyV1ManifestWithoutE2eeFieldsUsesSafeDefaults() = runBlocking {
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAt": 123,
+              "flowers": [
+                {
+                  "id": 1,
+                  "imageFile": null,
+                  "latitude": null,
+                  "longitude": null,
+                  "accuracyMeters": null,
+                  "createdAt": 1000,
+                  "notes": "ancienne",
+                  "species": null,
+                  "speciesId": null,
+                  "speciesScientificName": null,
+                  "speciesCommonName": null,
+                  "tags": [],
+                  "visibility": "private",
+                  "feedIncludeGps": true,
+                  "serverId": "srv-legacy",
+                  "ownerId": "owner-1",
+                  "syncState": "SYNCED",
+                  "updatedAt": 1000,
+                  "imagePendingUpload": false,
+                  "remoteImageUrl": "https://cdn.example/legacy.webp",
+                  "remoteThumbnailUrl": null
+                }
+              ],
+              "albums": [],
+              "crossRefs": [],
+              "photos": []
+            }
+        """.trimIndent()
+        val zipBytes = ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry(BackupManifest.MANIFEST_NAME))
+                zip.write(legacyJson.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }.toByteArray()
+
+        val df = FakeFlowerDao()
+        val da = FakeAlbumDao()
+        val dp = FakePhotoDao()
+        val result = BackupImporter(
+            FlowerRepository(df),
+            AlbumRepository(da),
+            PhotoRepository(dp),
+            photosDir = tmp.newFolder("photos_legacy"),
+            tempDir = tmp.newFolder("tmp_legacy"),
+        ).import(ByteArrayInputStream(zipBytes))
+
+        assertEquals(1, result.flowersAdded)
+        val restored = df.store.values.single()
+        assertEquals(0, restored.encryptionVersion)
+        assertTrue(restored.clientId.isNotBlank())
+        assertEquals(true, restored.mediaPendingDownload)
     }
 }

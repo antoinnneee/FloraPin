@@ -40,6 +40,11 @@ docker compose up -d --build
 
 ## Déploiement automatisé (`deploy.sh`)
 
+Le déploiement utilise GitHub CLI (`gh`, ou `gh.exe` depuis WSL) connecté au dépôt
+avec accès en lecture aux actions et aux sources. Depuis la racine, contrôler la
+version sans connexion au VPS avec `bash deploy/deploy.sh --check-version`.
+Les tests hors ligne se lancent avec `bash deploy/test-play-version.sh`.
+
 Depuis une machine de dev, `deploy/deploy.sh` pousse tout sur le VPS via SSH
 (un seul prompt de mot de passe, multiplexing `sshpass`) :
 
@@ -133,23 +138,29 @@ La vitrine **ne sert plus d'APK** : l'app se distribue uniquement par le **test
 fermé Google Play**. Les deux liens du parcours d'inscription (groupe de testeurs
 puis opt-in) vivent dans `landing/src/config.ts`.
 
-- `deploy.sh` extrait le `versionName` de `app/build.gradle.kts` vers
-  `landing/src/version.json` : la vitrine annonce la version réellement publiée.
+- [Le sélecteur](play-version.sh) prend la dernière exécution réussie du
+  [workflow Play](../.github/workflows/play-store.yml) portant le titre
+  `Play <piste> completed <tag>`. La piste par défaut est `alpha`. Pour un
+  changement de public, définir `PLAY_TRACK=beta` ou `PLAY_TRACK=production`
+  dans l’environnement et adapter le parcours d’installation. La publication
+  Alpha 1.26.0 a été vérifiée manuellement avant l’ajout de ce titre.
+- Le script contrôle le nom et le code dans le fichier Gradle du **tag**.
+  Une erreur GitHub ou une version non vérifiable arrête le déploiement avant
+  SSH. Les manifestes du site et de l’API sont générés sur le VPS. Après
+  migration, une divergence de l’API signale un échec sans annuler les étapes
+  déjà effectuées. Vérifier les surcharges de version avant de relancer.
+- Le statut `completed` indique l’envoi à Google. Si une validation ou une
+  publication gérée reste en attente, attendre la disponibilité dans Play
+  Console avant de déployer. Le contrôle automatique ne consulte pas la console.
 - Passage au Play Store public (NODE-147) : remplacer le parcours en deux étapes
   par le badge officiel.
 
-## Sauvegarde (POC — voir NODE-30)
+## Sauvegarde hors site
 
-Décision POC : **pas de sauvegarde robuste**. Les données survivent aux
-redémarrages grâce aux volumes Docker persistants. Avant une opération risquée
-(migration de schéma), faire un dump manuel :
-
-```bash
-docker compose exec db pg_dump -U "$DATABASE_USER" "$DATABASE_NAME" > backup_$(date +%F).sql
-```
-
-Stratégie robuste (pgBackRest, miroir MinIO hors-site, 3-2-1, test de
-restauration) **reportée à la prod** — détaillée dans la note du nœud NODE-30.
+Le [service de sauvegarde chiffrée](backup/README.md) réunit PostgreSQL et
+les objets MinIO dans un instantané Restic transmis à Google Drive. Il se
+déploie séparément. `deploy.sh` ne l’installe pas et ne change pas sa configuration.
+Vérifier le dernier instantané et sa restauration avant une migration risquée.
 
 ## Sécurité
 

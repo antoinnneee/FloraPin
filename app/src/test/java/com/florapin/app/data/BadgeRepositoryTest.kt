@@ -52,6 +52,8 @@ private class NoopFlowerDao : FlowerDao {
     override suspend fun allActive(): List<FlowerEntity> = emptyList()
     override suspend fun recentActive(limit: Int): List<FlowerEntity> = emptyList()
     override suspend fun pendingDownloads(): List<String> = emptyList()
+    override suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) = Unit
+    override suspend fun updateRemoteMediaUrls(serverId: String, remoteImageUrl: String, remoteThumbnailUrl: String?) = Unit
     override fun observeById(id: Long): Flow<FlowerEntity?> = emptyFlow()
     override suspend fun insert(flower: FlowerEntity): Long = 0
     override suspend fun update(flower: FlowerEntity) = Unit

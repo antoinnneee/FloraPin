@@ -30,7 +30,7 @@ room = "2.6.1"
 ksp = "2.1.0-1.0.29"
 
 # Carte
-maplibre = "11.5.2"
+maplibre = "11.13.5"
 
 # Réseau
 retrofit = "2.11.0"

@@ -299,6 +299,35 @@ describe('FloraPin API (e2e)', () => {
     expect(pull.body.serverTime).toBeDefined();
   });
 
+  it('sync : retrouve une écriture validée après le premier delta', async () => {
+    const { access } = await register('delta@example.com');
+    const flowerId = await createFlower(access, '2026-06-21T11:00:00Z');
+    const pull = (since?: string) =>
+      api().get('/api/v1/sync').query(since ? { since } : {})
+        .set('Authorization', `Bearer ${access}`).expect(200);
+    const writer = new Client({
+      host: postgres.getHost(), port: postgres.getMappedPort(5432),
+      database: 'florapin', user: 'florapin', password: 'test',
+    });
+    await writer.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query(
+        'UPDATE flowers SET notes = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+        ['modification concurrente', flowerId],
+      );
+      const before = await pull();
+      expect(before.body.flowers[0].notes).not.toBe('modification concurrente');
+      await writer.query('COMMIT');
+      const after = await pull(before.body.serverTime);
+      expect(after.body.flowers).toEqual([
+        expect.objectContaining({ id: flowerId, notes: 'modification concurrente' }),
+      ]);
+    } finally {
+      await writer.end();
+    }
+  });
+
   it('partage : un ami voit la fleur, GPS masqué', async () => {
     const owner = await register('dan@example.com');
     const friend = await register('erin@example.com');

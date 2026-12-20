@@ -146,6 +146,12 @@ dirigées vers lego sur `127.0.0.1:19443`. Le port public accepte toujours les
 connexions TLS ordinaires.
 
 ### 4. Vhost nginx et renouvellement automatique
+
+Pour un compte lego existant, vérifier l’adresse enregistrée avant de remplacer
+le script de renouvellement. Si elle diffère de `pattounecorp@gmail.com`,
+définir `ACME_EMAIL` dans le service systemd avec l’adresse du compte existant
+jusqu’à sa migration. Le changement de contact dans FloraPin ne migre pas ce compte.
+
 ```bash
 sudo install -m 0644 ~/floraPin/deploy/nginx-florapin-stream.conf /etc/nginx/stream-florapin.conf
 sudo cp ~/floraPin/deploy/nginx-florapin.conf /etc/nginx/sites-available/florapin
@@ -170,7 +176,7 @@ l’émission du certificat.
 sudo apt-get install --no-install-recommends lego
 sudo install -d -m 0700 /var/lib/florapin-tls
 sudo lego --server https://acme-v02.api.letsencrypt.org/directory \
-    --path /var/lib/florapin-tls --email contact@florapin.pattounecorp.ovh \
+    --path /var/lib/florapin-tls --email pattounecorp@gmail.com \
     --accept-tos --domains florapin.pattounecorp.ovh \
     --tls --tls.port 127.0.0.1:19443 run
 ```

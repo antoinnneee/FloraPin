@@ -12,13 +12,21 @@ locale) ; le backend ajoute comptes, stockage cloud, partage et identification.
 
 - 📷 Capture photo (CameraX) avec position GPS et précision
 - 🖼️ Galerie locale + écran détail (photo, coordonnées, mini-carte, notes)
+- Réduction du grain et du flou avec FENet Nano V9.1 hors ligne, [trois rendus, intensité et comparaison avant/après](tools/deblur/README.md#utilisation-android)
 - 🗺️ Carte des fleurs (MapLibre + tuiles MapTiler/OSM), marqueurs + clustering,
   filtre par période
 - ☁️ Backend : comptes (JWT), upload cloud (MinIO), synchronisation, partage
   configurable (toutes mes fleurs / une fleur, avec ou sans GPS)
-- 👥 Amis, feed, notifications in-app
-- 🌿 Identification collaborative d'espèces entre amis
+- 👥 **Profil → Mes amis** pour voir les invitations et ajouter un ami par e-mail ou QR code. La roue dentée ouvre la configuration.
+- 🌿 **Partagées → Fil** pour parcourir les photos des amis. **Partagées → Identification** pour aider ses amis ou suivre ses propres demandes via le sélecteur « À identifier » / « Mes demandes ».
+- 🔎 Dans l’accueil, la loupe à côté du mois ouvre la recherche. Le bouton de réglage regroupe le tri et les modes d’affichage. Un bandeau donne directement accès aux nouvelles demandes d’identification et disparaît une fois les demandes consultées.
 - 🏷️ Espèce & tags sur les fleurs, recherche
+- 💬 Dans **Profil → Donner mon avis**, rédigez et envoyez votre retour dans votre application de messagerie. Seuls le destinataire et l’objet avec la version de FloraPin sont préremplis. Sans application de messagerie, vous pouvez copier l’adresse de contact.
+
+L’adresse de contact est **pattounecorp@gmail.com**. Pour la changer, mettre à jour
+`SUPPORT_EMAIL` dans [la configuration Android](app/build.gradle.kts) et
+[celle du site](landing/src/config.ts). Vérifier aussi l’expéditeur `MAIL_FROM`
+du [backend](backend/src/mail/mail.module.ts) et le [compte de certificat](deploy/DEPLOYMENT.md).
 
 ## Structure du dépôt
 

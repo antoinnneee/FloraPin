@@ -65,9 +65,15 @@ class SyncWorker(
         }
 
         // Expose l'état de la passe pour l'onglet Configuration (TÂCHE 6.14) :
-        // en cours, puis réussie / échouée (+ message). L'horodatage de la
-        // dernière synchro réussie reste porté par last_sync_at (curseur de pull).
+        // en cours, puis réussie (+ horodatage de succès) / échouée (+ message).
+        // L'horodatage de succès est désormais distinct du curseur last_sync_at.
         val status = SyncStatusStore(applicationContext)
+        val currentStatus = status.read()
+        if (currentStatus.lastSuccessAt == null && currentStatus.outcome == SyncOutcome.SUCCESS) {
+            PrefsLastSyncStore(applicationContext).get()
+                ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+                ?.let(status::seedLastSuccessIfMissing)
+        }
         val restoring = PrefsLastSyncStore(applicationContext).get() == null
         status.markRunning()
         try {
@@ -76,7 +82,7 @@ class SyncWorker(
                 if (restoring) activeRestore.value = scheduledAccount to GalleryRestore(processed, total)
             }
             if (FlowerRepository.from(applicationContext).pendingDownloads().isNotEmpty()) {
-                throw java.io.IOException("Téléchargements de photos incomplets")
+                throw IncompleteMediaDownloadException("Téléchargements de photos incomplets")
             }
             status.markSuccess()
             Result.success()
@@ -84,6 +90,7 @@ class SyncWorker(
             status.markError(null)
             throw error
         } catch (e: Exception) {
+            android.util.Log.w("SyncWorker", "Échec de la synchronisation (${e.javaClass.simpleName})", e)
             status.markError(networkErrorMessage(e))
             SyncRetryPolicy.resultFor(e, runAttemptCount)
         } finally {

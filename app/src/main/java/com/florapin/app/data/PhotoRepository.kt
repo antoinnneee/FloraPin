@@ -87,6 +87,12 @@ class PhotoRepository(
     suspend fun cacheImagePath(localId: Long, path: String) =
         dao.setImagePath(localId, path)
 
+    suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteUrl: String,
+        remoteThumbnailUrl: String?,
+    ) = dao.updateRemoteMediaUrls(serverId, remoteUrl, remoteThumbnailUrl)
+
     suspend fun hardDelete(id: Long) = dao.deleteById(id)
 
     suspend fun deleteAll() = dao.deleteAll()

@@ -35,6 +35,8 @@ private class MemDao : FlowerDao {
     override suspend fun recentActive(limit: Int) =
         store.values.filter { it.deletedAt == null }.sortedByDescending { it.createdAt }.take(limit)
     override suspend fun pendingDownloads(): List<String> = emptyList()
+    override suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) = Unit
+    override suspend fun updateRemoteMediaUrls(serverId: String, remoteImageUrl: String, remoteThumbnailUrl: String?) = Unit
     override fun observeById(id: Long): Flow<FlowerEntity?> = flowOf(store[id])
     override fun observeBySpecies(
         speciesId: String?,

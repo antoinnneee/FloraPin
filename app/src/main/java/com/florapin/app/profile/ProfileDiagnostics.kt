@@ -39,6 +39,10 @@ private class AndroidProfileDiagnostics(
             appendLine("Synchronisation automatique : ${SyncPreferences(context).isEnabled()}")
             appendLine(
                 "Dernière synchronisation réussie : " +
+                    (sync.lastSuccessAt?.let { Instant.ofEpochMilli(it).toString() } ?: "jamais"),
+            )
+            appendLine(
+                "Curseur de synchronisation : " +
                     (PrefsLastSyncStore(context).get() ?: "jamais"),
             )
             appendLine()

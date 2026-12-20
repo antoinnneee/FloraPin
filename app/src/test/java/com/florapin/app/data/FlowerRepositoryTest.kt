@@ -56,6 +56,8 @@ class FlowerRepositoryTest {
         override suspend fun allActive(): List<FlowerEntity> = emptyList()
         override suspend fun recentActive(limit: Int): List<FlowerEntity> = emptyList()
         override suspend fun pendingDownloads(): List<String> = emptyList()
+        override suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) = Unit
+        override suspend fun updateRemoteMediaUrls(serverId: String, remoteImageUrl: String, remoteThumbnailUrl: String?) = Unit
         override suspend fun softDeleteByServerId(serverId: String, deletedAt: Long) =
             Unit
         override suspend fun pendingImageUploads(): List<FlowerEntity> = emptyList()

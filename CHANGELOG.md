@@ -17,6 +17,52 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.32.1] — 2026-12-20
+
+- Entraînement Nano V8.3 depuis le meilleur modèle V8.1 à 732 250 étapes, avec lots mixtes flowers-ext-v1 et comparaison des gains dans le tableau de bord local.
+
+- L’option `--from-run` permet de prolonger une copie FENet en conservant son historique et son meilleur modèle.
+
+- Ajout de `tools/deblur/resume.py` pour reprendre ou prolonger l’affinage FENet V8.1 et V8.2 dans une copie indépendante.
+
+### Exploitation
+- Adaptation et déploiement sur le VPS du [service de sauvegarde chiffrée](deploy/backup/README.md) vers le montage Google Drive privé `/data/googleDrive-florapin` (`gdrive:meow-server/florapin`, `0700 meow-server:meow-server`, `--allow-other --default-permissions --umask 077` via `rclone-gdrive-florapin.service`, cache `/data/.rclone-cache-florapin`). `/florapin` est exclu du montage partagé `/data/googleDrive` (`valou` inchangé). Pour contourner l’isolation de montage de Docker Snap, `run.sh` exécute le binaire `restic` figé (`bin/restic`) sur l’hôte avec garde-fou `findmnt` (`fuse.rclone`) et contrôle de permissions (`mode & 077 == 0`), tandis que `export.py` reste confiné dans le conteneur sans accès à la clé (`INCOMPLETE_FILE` transmis via `state/`). Correctif BuildKit dans `Dockerfile` pour le motif optionnel `wheels/*.whl`. `florapin-backup.timer` reste désactivé.
+- L’installation des sauvegardes accepte une adresse IPv4 locale pour SSH et rsync, vérifie la clé du serveur habituel et teste le démarrage du conteneur sous Docker Snap sans exporter les données.
+- [Sauvegarde serveur chiffrée vers Google Drive](deploy/backup/README.md) avec Restic et rclone. Export en flux de PostgreSQL et des objets MinIO, diagnostic des références absentes, minuteur systemd séparé et test de restauration sur données fictives. Activation manuelle après autorisation Google et mise en sécurité du mot de passe.
+
+### Documentation
+- [Audit technique complet du 20 décembre 2026](audit/florapin-audit-2026-12-20.md) couvrant Android (v1.31.0 / FENet Nano V9.1), backend NestJS, compagnon Windows, déploiement/sauvegardes, vitrine RGPD, CI et contrôles HTTPS en production.
+- Ajout de la [demande de commentaires et de réactions sur les photos d’amis en plein écran](docs/RETOURS_CLIENTS.md).
+- Ajout du [signalement avec capture](docs/RETOURS_CLIENTS.md) concernant la photo affichée dans une bande étroite dans le comparateur FENet Nano V8.1.
+- Publication systématique des versions de test FloraPin sur Pieuvre Hub consignée dans [AGENTS.md](AGENTS.md).
+- [Contre-audit du 13 décembre 2026](audit/florapin-audit-2026-12-13.md) avec simulations locales de synchronisation, contrôles Android et serveur, et comparaison des versions diffusées.
+- Ajout de la demande d’export des photos originales hors de FloraPin dans [les retours clients](docs/RETOURS_CLIENTS.md).
+- Diagnostic du faible effet de FENet V8 sur une capture présentant un fort flou de bougé dans [les retours clients](docs/RETOURS_CLIENTS.md).
+
+### Modifié
+- **Contact FloraPin.** Le site utilise désormais `pattounecorp@gmail.com`. Cette adresse sert aussi par défaut à l’expédition SMTP et à l’inscription des nouveaux comptes de certificat. Les paramètres `MAIL_FROM` et `ACME_EMAIL` permettent de conserver une configuration existante.
+
+### Ajouté
+- Comparatif local de RT-Focuser et Restormer Defocus sur quatre photos de fleurs avec témoins, flous simulés, mesures et inspection au zoom dans [tools/deblur](tools/deblur/README.md).
+- **Outil PC local d'optimisation et prévisualisation PMTiles (`tools/pmtiles_optimizer/`).**
+  - Moteur pur Python 3 sans dépendance externe (`pmtiles_core.py`) : lecture/écriture PMTiles v3 (en-tête 127 octets, répertoires racine/feuilles, lecteur aléatoire `PMTilesReader` par courbe de Hilbert `zxy_to_tile_id`, cache d'échantillon stratifié en mémoire, déduplication SHA-256 et RLE), parseur/ré-encodeur Protobuf MVT v2.1 compatible Protomaps v4 et OpenMapTiles (coupure de zoom max, zoom d'apparition des bâtiments, seuil taille minimale de bâtiment, quantification `extent` 4096 → 2048/1024/512, simplification géométrique Ramer-Douglas-Peucker, élagage des langues `name:*` / `pgf:*` / `ref:*`, suppression des tags 3D/métadonnées/identifiants/numéros de rue `addr_housenumber`/POIs, recompression `gzip` niveaux 1–9 et `brotli`/`zstd` si installés).
+  - Interface web locale interactive (`server.py`, `index.html`, `launch.bat`, `launch.sh`, `download-france.bat`, `README.txt`) pilotée par sliders avec prévisualisation cartographique MapLibre GL JS **Avant / Après** (rideau glissant ou vue côte à côte synchronisée) servant les tuiles originales et optimisées à la volée, détection automatique des `.pmtiles` locaux dans `data/`, visualisation en temps réel de la taille finale et ré-encodage complet. Publié sur Pieuvre Hub (`FloraPin Optimiseur PMTiles`, v1.0.0, Windows x86_64 & Linux).
+  - Suite de tests unitaires (`test_pmtiles_core.py`) validant la simulation, la simplification Douglas-Peucker, la résolution Hilbert `PMTilesReader`, le cycle complet PMTiles v3 / MVT et l'API HTTP locale.
+
+### Corrigé
+- **Backup ZIP Android — E2EE, `clientId` et médias manquants (P1-9).** Ajout de champs optionnels rétrocompatibles dans `BackupFlower` (`encryptionVersion`, `contentKeyB64`, `gpsKeyB64`, `clientId`, `mediaPendingDownload`) afin d’éviter toute rétrogradation en clair après réimport et de relancer automatiquement le téléchargement des photos distantes manquantes.
+- **Carte Android — fleurs E2EE d’amis & textures MapLibre (P1-7, P1-8).** Déchiffrement des fleurs E2EE v1 du flux d’amis dans `MapViewModel` (`FlowerCryptoMapper.decryptFlower` avec `identityKeyPair()`) pour afficher leurs positions, métadonnées et photos. Stabilisation de `FlowerMarker.photoIcon` sans la query string des URLs présignées, vérification systématique de `style.isFullyLoaded && map.style === style` dans `BindPhotoPins`, et éviction LRU bornée (`StyleImageCache`, max 160) + suppression des images retirées du style MapLibre.
+- **Synchronisation Backend & Android (P1-2, P1-3, P1-4, P1-6).** Idempotence des lots `POST /sync/flowers` sur captures déjà supprimées (`deleted: true` au lieu d’interrompre tout le lot en 409) et gestion de la course unique PostgreSQL `23505` dans `FlowersService.create`. Remplacement de `new Date()` par `CURRENT_TIMESTAMP` dans `FlowerPhotosService` pour préserver la garantie du curseur `xact_start`. Relèvement de la limite JSON/urlencoded Express à `2mb` dans `main.ts` pour les lots E2EE. Côté Android, isolation des collisions `clientId` et repli unitaire sur HTTP 409 d’un ancien serveur dans `SyncEngine`, purge des captures renvoyées `deleted: true`, et nettoyage sécurisé des anciens fichiers locaux remplacés ou supprimés (`SyncEngine`, `PhotoSyncEngine`, `FlowerDao.softDeleteByServerId`, `SyncEngineFactory`).
+- **Compatibilité Android 15/16 — pages 16 Ko (P0-3).** Mise à jour de `org.maplibre.gl:android-sdk` de `11.5.2` vers `11.13.5` pour aligner `libmaplibre.so` sur des pages ELF de 16 Ko (suppression des 3 avertissements Lint `Aligned16KB`).
+- **Synchronisation Android (état & reprise média).** Séparation de l’horodatage de dernière synchronisation réussie (`SyncStatusStore.lastSuccessAt`, écrit uniquement après succès complet de `SyncWorker`) du curseur de delta serveur (`last_sync_at`), évitant d’afficher l’heure d’une passe échouée comme une réussite dans `Profil › Configuration` et dans les journaux de diagnostic (`ProfileDiagnostics`). Mémorisation du flux `statusStore.flow()` dans `SyncSettingsSection`. Ajout de `IncompleteMediaDownloadException` avec message utilisateur dédié et journalisation `Log.w` dans `SyncWorker`. Distinction des erreurs de cache permanentes (`404`/`410`, clé E2EE absente ou blob indéchiffrable) vs transitoires (`403` URL présignée expirée, réseau, `5xx`) dans `ImageCacher.cacheResult`, `SyncEngine` et `PhotoSyncEngine` (avec repli `REPLACE_EXISTING` si `ATOMIC_MOVE` n’est pas supporté) ; gestion `404`/`403` lors des reprises `flowersApi.get(id)` ; persistance des URLs distantes après upload (`updateRemoteMediaUrls`) et remise à zéro de `mediaPendingDownload` dans `GalleryPhotoEnhancement`. Couverture par tests (`SyncStatusTest`, `SyncStatusStoreTest`, `SyncEngineTest`, `PhotoSyncEngineTest`, `SyncRetryPolicyTest`, `NetworkErrorMapperTest`).
+- **Confidentialité Android (P0-2).** Passage de `android:allowBackup` à `false` et exclusion complète des domaines locaux (`root`, `file`, `database`, `sharedpref`, `external`) dans `backup_rules.xml` et `data_extraction_rules.xml` (sauvegarde cloud Google et transfert appareil-à-appareil) pour empêcher toute fuite des bases Room, clés E2EE et photos déchiffrées.
+- **Modération admin (P0-1).** `AdminService.resolveReport` ne supprime plus la fleur hôte ni ses médias MinIO lors d’une suspension consécutive à un signalement de commentaire, vérifie le propriétaire de la fleur (`owner_id = target_user_id`), inclut les photos secondaires de la fleur modérée et préserve les objets MinIO dédupliqués encore référencés par une autre fleur active.
+- **Synchronisation API.** Distinction des anciens numéros de capture réutilisés, borne PostgreSQL inclusive avant lecture et mise à jour des dates des fiches lors des changements de photos secondaires.
+- **Déploiement.** Détection de la dernière publication du workflow Play par piste, vérification du tag et contrôle de la version servie. Les deux manifestes sont générés sur le VPS. [Procédure et contrôle local](deploy/README.md#déploiement-automatisé-deploysh).
+- Mise à jour de protobufjs en 7.6.6 et surcharge de css-what en 8.1.0 pour Astro et SVGO.
+
+_versionName 1.32.1, versionCode 53._
+
 ## [1.32.0] — 2026-12-20
 
 ### Ajouté

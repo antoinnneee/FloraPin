@@ -5,6 +5,7 @@ import com.florapin.app.data.FlowerAlbumCrossRef
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.PhotoEntity
 import com.squareup.moshi.JsonClass
+import java.util.UUID
 
 /**
  * Modèle de la sauvegarde locale (export/import ZIP — TÂCHE 1.5).
@@ -68,6 +69,11 @@ data class BackupFlower(
     val imagePendingUpload: Boolean,
     val remoteImageUrl: String?,
     val remoteThumbnailUrl: String?,
+    val encryptionVersion: Int = 0,
+    val contentKeyB64: String? = null,
+    val gpsKeyB64: String? = null,
+    val clientId: String? = null,
+    val mediaPendingDownload: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -132,6 +138,11 @@ fun FlowerEntity.toBackup(): BackupFlower = BackupFlower(
     imagePendingUpload = imagePendingUpload,
     remoteImageUrl = remoteImageUrl,
     remoteThumbnailUrl = remoteThumbnailUrl,
+    encryptionVersion = encryptionVersion,
+    contentKeyB64 = contentKeyB64,
+    gpsKeyB64 = gpsKeyB64,
+    clientId = clientId,
+    mediaPendingDownload = mediaPendingDownload,
 )
 
 fun AlbumEntity.toBackup(): BackupAlbum = BackupAlbum(
@@ -167,33 +178,43 @@ fun PhotoEntity.toBackup(): BackupPhoto = BackupPhoto(
 /**
  * Reconstruit une [FlowerEntity] à insérer. [id] repart à 0 (auto-généré) et
  * [imagePath] pointe vers le fichier fraîchement copié dans le stockage privé
- * (vide si aucune image locale). Tous les champs de sync sont préservés pour ne
- * pas re-pousser la fleur au prochain sync.
+ * (vide si aucune image locale). Tous les champs de sync et E2EE sont préservés
+ * afin de ne pas re-pousser la fleur en double ni en clair.
  */
-fun BackupFlower.toEntity(imagePath: String): FlowerEntity = FlowerEntity(
-    id = 0,
-    imagePath = imagePath,
-    latitude = latitude,
-    longitude = longitude,
-    accuracyMeters = accuracyMeters,
-    createdAt = createdAt,
-    notes = notes,
-    species = species,
-    speciesId = speciesId,
-    speciesScientificName = speciesScientificName,
-    speciesCommonName = speciesCommonName,
-    tags = tags,
-    visibility = visibility,
-    feedIncludeGps = feedIncludeGps,
-    serverId = serverId,
-    ownerId = ownerId,
-    syncState = syncState,
-    updatedAt = updatedAt,
-    deletedAt = null,
-    imagePendingUpload = imagePendingUpload,
-    remoteImageUrl = remoteImageUrl,
-    remoteThumbnailUrl = remoteThumbnailUrl,
-)
+fun BackupFlower.toEntity(imagePath: String): FlowerEntity {
+    val needsDownload = imagePath.isEmpty() &&
+        serverId != null &&
+        (!remoteImageUrl.isNullOrBlank() || mediaPendingDownload)
+    return FlowerEntity(
+        id = 0,
+        imagePath = imagePath,
+        latitude = latitude,
+        longitude = longitude,
+        accuracyMeters = accuracyMeters,
+        createdAt = createdAt,
+        notes = notes,
+        species = species,
+        speciesId = speciesId,
+        speciesScientificName = speciesScientificName,
+        speciesCommonName = speciesCommonName,
+        tags = tags,
+        visibility = visibility,
+        feedIncludeGps = feedIncludeGps,
+        serverId = serverId,
+        clientId = clientId ?: UUID.randomUUID().toString(),
+        ownerId = ownerId,
+        syncState = syncState,
+        updatedAt = updatedAt,
+        deletedAt = null,
+        imagePendingUpload = imagePendingUpload,
+        mediaPendingDownload = needsDownload,
+        remoteImageUrl = remoteImageUrl,
+        remoteThumbnailUrl = remoteThumbnailUrl,
+        encryptionVersion = encryptionVersion,
+        contentKeyB64 = contentKeyB64,
+        gpsKeyB64 = gpsKeyB64,
+    )
+}
 
 fun BackupAlbum.toEntity(coverFlowerId: Long? = null): AlbumEntity = AlbumEntity(
     id = 0,

@@ -1,5 +1,5 @@
 ---
-import { ANDROID_REQUIREMENT, PLAY_STORE_URL } from '../config';
+import { ANDROID_REQUIREMENT, CLOSED_BETA, PLAY_STORE_URL } from '../config';
 
 // Épingles-fleurs de la scène : position (en % du panneau), teinte des pétales,
 // délai d'éclosion (la séquence suit le tracé du sentier).
@@ -73,7 +73,9 @@ const pins = [
         sur une carte et partagez-les avec vos amis quand vous êtes en ligne.
       </p>
       <div class="cta-group">
-        <a href={PLAY_STORE_URL} class="btn-primary">Installer sur Google Play</a>
+        <a href={CLOSED_BETA ? '#beta' : PLAY_STORE_URL} class="btn-primary">
+          {CLOSED_BETA ? 'Rejoindre la bêta Google Play' : 'Installer sur Google Play'}
+        </a>
         <a href="#fonctionnalites" class="btn-ghost">Découvrir l'app ↓</a>
       </div>
       <p class="cta-note">{ANDROID_REQUIREMENT}</p>

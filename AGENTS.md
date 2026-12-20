@@ -74,6 +74,18 @@
   **5 minutes** pour une durée habituelle d'environ 2 minutes. Vérifier la fin
   des migrations et la santé des services avant de conclure ou de relancer.
 
+## Versions de test sur Pieuvre Hub
+
+- Antoine demande de publier systématiquement les versions de test de FloraPin
+  sur Pieuvre Hub, sans nouvelle confirmation. Pour Android, utiliser le skill
+  `$pieuvre-hub` et la fiche « FloraPin Android » (application 14, client 7).
+- Pour chaque version à remettre aux testeurs, choisir une version SemVer et
+  un code Android croissant, vérifier les tests et la signature de l’APK
+  universel, puis publier avec les notes en français. Relire la version sur
+  le Hub et comparer le SHA-256 du fichier distant à celui de l’APK local.
+- Les compilations intermédiaires de développement restent locales. Cet envoi
+  est indépendant de Google Play et du déploiement VPS.
+
 ## Versions et publication Google Play
 
 - Suivre le skill `$release-florapin` et le [guide Google Play](docs/PLAY_STORE_PUBLISHING.md).

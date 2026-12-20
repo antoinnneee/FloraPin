@@ -1,0 +1,15 @@
+[Unit]
+Description=Sauvegarde chiffrée FloraPin vers Google Drive
+Wants=network-online.target
+After=network-online.target docker.service snap.docker.dockerd.service
+ConditionPathExists=/var/snap/docker/common/florapin-backup/config/password
+ConditionPathExists=/var/snap/docker/common/florapin-backup/repo-dir
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/bash /var/snap/docker/common/florapin-backup/src/run.sh backup
+TimeoutStartSec=12h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

@@ -2,11 +2,12 @@
 set -euo pipefail
 
 domain=florapin.pattounecorp.ovh
+acme_email=${ACME_EMAIL:-pattounecorp@gmail.com}
 state_dir=/var/lib/florapin-tls
 certificate="$state_dir/certificates/$domain.crt"
 
 /usr/bin/lego --server https://acme-v02.api.letsencrypt.org/directory \
-    --path "$state_dir" --email contact@florapin.pattounecorp.ovh --accept-tos \
+    --path "$state_dir" --email "$acme_email" --accept-tos \
     --domains "$domain" --tls --tls.port 127.0.0.1:19443 renew --days 30
 
 # Retry a failed reload on the next run even if lego already renewed the file.

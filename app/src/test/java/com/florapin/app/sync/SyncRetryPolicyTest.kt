@@ -36,6 +36,7 @@ class SyncRetryPolicyTest {
             httpError(500),
             httpError(503),
             IOException("timeout"),
+            IncompleteMediaDownloadException("Téléchargements de photos incomplets"),
         )
         for (error in transientErrors) {
             assertTrue(SyncRetryPolicy.isTransient(error))

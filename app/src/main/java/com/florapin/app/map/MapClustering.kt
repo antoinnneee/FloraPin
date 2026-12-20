@@ -30,7 +30,13 @@ internal const val MAX_MAP_ZOOM = 20
 internal const val COUNT_PREFIX = "flower-count-"
 
 internal val FlowerMarker.photoIcon: String
-    get() = "flower-photo-$key-${thumbnailModel.hashCode()}"
+    get() {
+        val stableSource = when (val model = thumbnailModel) {
+            is String -> model.substringBefore('?')
+            else -> model
+        }
+        return "flower-photo-$key-${stableSource.hashCode()}"
+    }
 
 // Les vues de détail conservent leur dégroupement à partir du zoom 15.
 fun Style.setupFlowerClustering(proximity: Boolean = false) {

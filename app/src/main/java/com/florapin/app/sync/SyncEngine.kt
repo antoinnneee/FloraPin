@@ -3,6 +3,7 @@ package com.florapin.app.sync
 import com.florapin.app.capture.PhotoStorage
 import com.florapin.app.crypto.FlowerCryptoMapper
 import com.florapin.app.crypto.IdentityKeyPair
+import com.florapin.app.crypto.MediaKeyRegistry
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.data.SyncState
@@ -36,6 +37,8 @@ class SyncEngine(
     private val lastSyncStore: LastSyncStore,
     private val cacheRemoteImage: suspend (serverId: String, url: String) -> String? =
         { _, _ -> null },
+    private val cacheRemoteImageResult: (suspend (serverId: String, url: String) -> ImageCacheResult)? =
+        null,
     private val autoShareFlower: suspend (serverId: String) -> Unit = {},
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Sync des albums (NODE-102) ; optionnel pour rester rétrocompatible. */
@@ -44,6 +47,9 @@ class SyncEngine(
     private val photoSync: PhotoSyncEngine? = null,
     private val identityKeyPairProvider: () -> IdentityKeyPair? = { null },
     private val onSyncComplete: suspend () -> Unit = {},
+    private val deleteUnusedFile: suspend (String) -> Unit = { path ->
+        runCatching { PhotoStorage.deleteWithThumbnail(path) }
+    },
 ) {
     suspend fun sync(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         push()
@@ -78,24 +84,34 @@ class SyncEngine(
                     }
                 }
 
-                val results = syncApi.push(SyncPushRequest(prepared.map { it.first }))
-                    .associateBy { it.localId }
+                val results = pushChunkWithFallback(prepared)
 
                 prepared.forEach { (item, local) ->
-                    val result = checkNotNull(results[item.localId]) {
-                        "Réponse de synchronisation incomplète"
-                    }
+                    val result = results[item.localId] ?: return@forEach
                     val serverUpdatedAt = runCatching { isoToMillis(result.flower.updatedAt) }
                         .getOrDefault(now())
 
                     val duplicate = repository.findByServerId(result.flower.id)
-                    // Ne jamais purger la ligne qui détenait déjà cet identifiant.
-                    // Un ancien serveur peut prendre un numéro Room réutilisé pour une reprise.
-                    check(duplicate == null || duplicate.id == local.id) { "Fiche serveur déjà liée" }
-                    if (item.localId.all(Char::isDigit)) {
-                        check(isoToMillis(result.flower.takenAt) == local.createdAt) {
-                            "Conflit entre deux anciennes captures"
-                        }
+                    val legacyCollision = item.localId.all(Char::isDigit) &&
+                        isoToMillis(result.flower.takenAt) != local.createdAt
+                    // Ne jamais purger la ligne qui détenait déjà cet identifiant ni
+                    // bloquer le reste de la synchronisation sur un conflit isolé.
+                    if (legacyCollision) {
+                        repository.update(
+                            local.copy(
+                                clientId = java.util.UUID.randomUUID().toString(),
+                                syncState = SyncState.FAILED.name,
+                            ),
+                        )
+                        return@forEach
+                    }
+                    if (duplicate != null && duplicate.id != local.id) {
+                        repository.markFailed(local.id)
+                        return@forEach
+                    }
+                    if (result.deleted) {
+                        purgeLocal(local)
+                        return@forEach
                     }
                     repository.markSynced(
                         local.id,
@@ -174,12 +190,51 @@ class SyncEngine(
             error is FileNotFoundException ||
             (error is HttpException && error.code() == 404)
 
+    private suspend fun pushChunkWithFallback(
+        prepared: List<Pair<com.florapin.app.network.dto.PushItem, FlowerEntity>>,
+    ): Map<String, com.florapin.app.network.dto.SyncPushItemResult> {
+        return try {
+            syncApi.push(SyncPushRequest(prepared.map { it.first }))
+                .associateBy { it.localId }
+        } catch (e: HttpException) {
+            if (e.code() != 409) throw e
+            if (prepared.size == 1) {
+                repository.markFailed(prepared.single().second.id)
+                return emptyMap()
+            }
+            val collected = LinkedHashMap<String, com.florapin.app.network.dto.SyncPushItemResult>()
+            prepared.forEach { (item, local) ->
+                try {
+                    syncApi.push(SyncPushRequest(listOf(item))).forEach { result ->
+                        collected[result.localId] = result
+                    }
+                } catch (itemError: HttpException) {
+                    if (itemError.code() == 409) {
+                        repository.markFailed(local.id)
+                    } else {
+                        throw itemError
+                    }
+                }
+            }
+            collected
+        }
+    }
+
     private suspend fun purgeLocal(flower: FlowerEntity) {
         photoSync?.purgeForFlower(flower.id)
-        if (flower.imagePath.isNotEmpty()) {
-            runCatching { PhotoStorage.deleteWithThumbnail(flower.imagePath) }
-        }
         repository.hardDelete(flower)
+        if (flower.imagePath.isNotEmpty()) {
+            deleteUnusedFile(flower.imagePath)
+        }
+    }
+
+    private suspend fun applyRemoteDelete(serverId: String) {
+        val existing = repository.findByServerId(serverId)
+        existing?.let { photoSync?.purgeForFlower(it.id) }
+        repository.softDeleteByServerId(serverId, now())
+        if (existing != null && existing.imagePath.isNotEmpty()) {
+            deleteUnusedFile(existing.imagePath)
+        }
     }
 
     private suspend fun handlePushFailure(
@@ -209,7 +264,7 @@ class SyncEngine(
             mergeRemote(rawDto, keyPair)
         }
         response.deletedIds.forEach { serverId ->
-            repository.softDeleteByServerId(serverId, now())
+            applyRemoteDelete(serverId)
         }
         lastSyncStore.set(response.serverTime)
 
@@ -220,7 +275,11 @@ class SyncEngine(
                 flowersApi.get(id)
             } catch (_: java.io.IOException) {
                 return@forEachIndexed
-            } catch (_: HttpException) {
+            } catch (e: HttpException) {
+                when (e.code()) {
+                    404 -> applyRemoteDelete(id)
+                    403 -> repository.setMediaPendingDownload(id, false)
+                }
                 return@forEachIndexed
             }
             mergeRemote(fresh, keyPair)
@@ -234,24 +293,47 @@ class SyncEngine(
         existing?.registerLocalKeys()
         val dto = FlowerCryptoMapper.decryptFlower(raw, keyPair)
         val previousPath = existing?.imagePath.orEmpty()
-        val path = resolveRemoteImage(
-            dto.id, dto.imageUrl, existing?.remoteImageUrl, previousPath,
-            existing?.imagePendingUpload == true, cacheRemoteImage,
-        )
+        val missingE2eeKey = dto.encryptionVersion == 1 &&
+            MediaKeyRegistry.contentKeyForFlower(dto.id) == null
+        val imageResult = if (missingE2eeKey && dto.imageUrl.isNotBlank()) {
+            ImageCacheResult.PermanentlyUnavailable
+        } else {
+            val cache: suspend (String, String) -> ImageCacheResult =
+                cacheRemoteImageResult ?: { id, url ->
+                    cacheRemoteImage(id, url)?.let(ImageCacheResult::Cached)
+                        ?: ImageCacheResult.TransientFailure
+                }
+            resolveRemoteImageResult(
+                dto.id,
+                dto.imageUrl,
+                existing?.remoteImageUrl,
+                previousPath,
+                existing?.imagePendingUpload == true,
+                cache,
+            )
+        }
+        val path = (imageResult as? ImageCacheResult.Cached)?.path
+        val mediaPending = imageResult is ImageCacheResult.TransientFailure
         // Le téléchargement peut être long. Garder toute modification locale concurrente.
         if (existing != null && repository.getById(existing.id) != existing) return
         val merged = (existing?.let { dto.applyTo(it) } ?: dto.toEntity()).copy(
             imagePath = path ?: previousPath,
-            remoteImageUrl = if (path == null && previousPath.isNotEmpty()) existing?.remoteImageUrl else dto.imageUrl,
-            mediaPendingDownload = path == null,
+            remoteImageUrl = if (mediaPending && previousPath.isNotEmpty()) existing?.remoteImageUrl else dto.imageUrl,
+            mediaPendingDownload = mediaPending,
         )
         val localId = if (existing == null) {
             repository.insert(merged)
         } else {
             repository.update(merged)
+            if (path != null && previousPath.isNotEmpty() && path != previousPath) {
+                deleteUnusedFile(previousPath)
+            }
             existing.id
         }
-        if (photoSync?.reconcile(localId, dto.photos) == false && !merged.mediaPendingDownload) {
+        if (
+            photoSync?.reconcile(localId, dto.photos, skipDownloads = missingE2eeKey) == false &&
+            !merged.mediaPendingDownload
+        ) {
             repository.getById(localId)?.let { repository.update(it.copy(mediaPendingDownload = true)) }
         }
     }

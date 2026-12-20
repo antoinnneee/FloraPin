@@ -1,4 +1,6 @@
 ---
+import { SUPPORT_EMAIL } from '../config';
+
 const year = new Date().getFullYear();
 ---
 
@@ -10,7 +12,7 @@ const year = new Date().getFullYear();
         <p>Photographiez la nature, épinglez vos trouvailles.</p>
       </div>
       <nav class="links" aria-label="Liens du pied de page">
-        <a href="mailto:contact@florapin.pattounecorp.ovh">Contact</a>
+        <a href={`mailto:${SUPPORT_EMAIL}`}>Contact</a>
         <a href="/changelog">Nouveautés</a>
         <a href="/mentions-legales">Mentions légales</a>
         <a href="/cgu">Conditions d'utilisation</a>

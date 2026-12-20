@@ -1,0 +1,47 @@
+# Jeu de données jetable. Aucun volume ni port de l'application.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_PASSWORD: local-test
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  minio:
+    image: public.ecr.aws/y9w4h2u9/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: fixture
+      MINIO_ROOT_PASSWORD: local-test
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  test:
+    image: florapin-drive-backup:1
+    pull_policy: never
+    entrypoint: ["python3", "/opt/backup/test.py"]
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700,size=256m
+    volumes:
+      - ./test.py:/opt/backup/test.py:ro
+    environment:
+      RESTIC_REPOSITORY: rclone:florapin:/tmp/repo
+      RESTIC_CACHE_DIR: /tmp/cache
+      RESTIC_PASSWORD_FILE: /tmp/password
+      RCLONE_CONFIG: /tmp/rclone.conf
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: local-test
+      PGDATABASE: postgres
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: fixture
+      AWS_ACCESS_KEY_ID: fixture
+      AWS_SECRET_ACCESS_KEY: local-test
+networks:
+  default:
+    internal: true

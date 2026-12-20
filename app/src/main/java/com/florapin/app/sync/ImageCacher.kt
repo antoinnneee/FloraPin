@@ -5,14 +5,43 @@ import android.graphics.BitmapFactory
 import com.florapin.app.crypto.CryptoEngine
 import com.florapin.app.crypto.MediaKeyRegistry
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/** Issue d'une tentative de mise en cache d'une image distante. */
+sealed interface ImageCacheResult {
+    data class Cached(val path: String) : ImageCacheResult
+
+    /** Ressource absente (404/410) ou illisible de façon permanente (clé E2EE absente/invalide). */
+    data object PermanentlyUnavailable : ImageCacheResult
+
+    /** Échec transitoire (réseau, 5xx, 403 d'URL présignée expirée…) : à retenter. */
+    data object TransientFailure : ImageCacheResult
+}
+
+/** Un échec transitoire conserve la copie locale et sera repris au prochain passage. */
+internal suspend fun resolveRemoteImageResult(
+    id: String,
+    url: String,
+    previousUrl: String?,
+    path: String,
+    uploading: Boolean,
+    cache: suspend (String, String) -> ImageCacheResult,
+): ImageCacheResult {
+    if (uploading || url.isBlank()) return ImageCacheResult.Cached(path)
+    if (path.isNotEmpty() &&
+        (previousUrl.isNullOrBlank() || previousUrl.substringBefore('?') == url.substringBefore('?'))
+    ) return ImageCacheResult.Cached(path)
+    return cache(id, url)
+}
 
 /** Un échec conserve la copie locale et sera repris au prochain passage. */
 internal suspend fun resolveRemoteImage(
@@ -22,13 +51,9 @@ internal suspend fun resolveRemoteImage(
     path: String,
     uploading: Boolean,
     cache: suspend (String, String) -> String?,
-): String? {
-    if (uploading || url.isBlank()) return path
-    if (path.isNotEmpty() &&
-        (previousUrl.isNullOrBlank() || previousUrl.substringBefore('?') == url.substringBefore('?'))
-    ) return path
-    return cache(id, url)
-}
+): String? = (resolveRemoteImageResult(id, url, previousUrl, path, uploading) { key, remoteUrl ->
+    cache(key, remoteUrl)?.let(ImageCacheResult::Cached) ?: ImageCacheResult.TransientFailure
+} as? ImageCacheResult.Cached)?.path
 
 /**
  * Met en cache localement les images de fleurs/photos tirées du serveur.
@@ -50,33 +75,65 @@ class ImageCacher(
         key: String,
         url: String,
         contentKey: ByteArray? = null,
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = (cacheResult(key, url, contentKey) as? ImageCacheResult.Cached)?.path
+
+    /**
+     * Variante typée de [cache] distinguant un échec transitoire (à retenter)
+     * d'une indisponibilité permanente (404/410, clé E2EE absente ou blob
+     * indéchiffrable). HTTP 403 reste transitoire car une URL présignée MinIO
+     * expirée répond 403 et doit être rafraîchie au passage suivant.
+     */
+    suspend fun cacheResult(
+        key: String,
+        url: String,
+        contentKey: ByteArray? = null,
+    ): ImageCacheResult = withContext(Dispatchers.IO) {
         val target = File(targetDir.apply { mkdirs() }, remoteFileName(key, url))
         // Déjà en cache (fichier non vide et déchiffré) : rien à retélécharger.
-        if (target.exists() && target.length() > 0L) return@withContext target.absolutePath
+        if (target.exists() && target.length() > 0L) {
+            return@withContext ImageCacheResult.Cached(target.absolutePath)
+        }
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val rawBytes = response.body?.bytes() ?: return@withContext null
+                if (!response.isSuccessful) {
+                    return@withContext if (response.code == 404 || response.code == 410) {
+                        ImageCacheResult.PermanentlyUnavailable
+                    } else {
+                        ImageCacheResult.TransientFailure
+                    }
+                }
+                val rawBytes = response.body?.bytes() ?: return@withContext ImageCacheResult.TransientFailure
                 val plainBytes = if (CryptoEngine.isEncryptedBlob(rawBytes)) {
                     val aesKey = contentKey ?: MediaKeyRegistry.keyForUrl(url)
-                        ?: return@withContext null
-                    CryptoEngine.decryptBlob(rawBytes, aesKey, CryptoEngine.AAD_MEDIA)
+                        ?: return@withContext ImageCacheResult.PermanentlyUnavailable
+                    try {
+                        CryptoEngine.decryptBlob(rawBytes, aesKey, CryptoEngine.AAD_MEDIA)
+                    } catch (_: GeneralSecurityException) {
+                        return@withContext ImageCacheResult.PermanentlyUnavailable
+                    }
                 } else {
                     rawBytes
                 }
-                if (plainBytes.isEmpty()) return@withContext null
+                if (plainBytes.isEmpty()) return@withContext ImageCacheResult.TransientFailure
                 val temporary = File.createTempFile("download-", ".tmp", targetDir)
                 try {
                     temporary.writeBytes(plainBytes)
-                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    try {
+                        Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
                 } finally {
                     temporary.delete()
                 }
             }
-            if (target.length() > 0L) target.absolutePath else null
+            if (target.length() > 0L) {
+                ImageCacheResult.Cached(target.absolutePath)
+            } else {
+                ImageCacheResult.TransientFailure
+            }
         } catch (_: Exception) {
-            null
+            ImageCacheResult.TransientFailure
         }
     }
 

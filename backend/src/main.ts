@@ -9,6 +9,10 @@ import { configureTrustProxy } from './trust-proxy';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Lots de synchronisation E2EE (50–200 fiches) et distribution de clés :
+  // la limite Express par défaut (100 Ko) provoquerait des HTTP 413.
+  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('urlencoded', { limit: '2mb', extended: true });
   const config = app.get(ConfigService);
   const isProduction =
     config.get<string>('NODE_ENV', 'development') === 'production';

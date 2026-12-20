@@ -1,15 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Règles d'extraction (API 31+, C4) : mêmes exclusions que backup_rules.xml,
-     pour la sauvegarde cloud ET le transfert appareil-à-appareil. -->
+<!-- Règles d'extraction (API 31+, P0-2) : exclut intégralement les données
+     locales de la sauvegarde cloud Google et du transfert appareil-à-appareil
+     afin de protéger les clés E2EE, les bases Room en clair, les préférences
+     sensibles et les photos déchiffrées. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude
-            domain="sharedpref"
-            path="florapin_auth.xml" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude
-            domain="sharedpref"
-            path="florapin_auth.xml" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

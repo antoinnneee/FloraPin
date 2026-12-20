@@ -96,6 +96,7 @@ import com.florapin.app.sync.SyncPreferences
 import com.florapin.app.sync.SyncScheduler
 import com.florapin.app.sync.SyncStatus
 import com.florapin.app.sync.SyncStatusStore
+import com.florapin.app.sync.resolveLastSuccessMillis
 import com.florapin.app.ui.components.DefaultAvatars
 import com.florapin.app.ui.components.FloraAvatar
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
@@ -908,13 +909,15 @@ private fun SyncSettingsSection() {
 
     // État de la dernière passe de synchro (TÂCHE 6.14) : en cours / réussie /
     // échouée, réémis en direct par le worker. L'horodatage de la dernière synchro
-    // réussie vient, lui, du curseur `last_sync_at` (PrefsLastSyncStore) : on le
-    // relit à chaque changement d'état pour capter la mise à jour post-succès.
+    // réussie vient de SyncStatusStore (écrit uniquement après succès complet),
+    // avec repli compat sur le curseur `last_sync_at` hors échec/en cours.
     val statusStore = remember(context) { SyncStatusStore(context) }
-    val status by statusStore.flow()
-        .collectAsStateWithLifecycle(initialValue = statusStore.read())
+    val statusFlow = remember(statusStore) { statusStore.flow() }
+    val status by statusFlow.collectAsStateWithLifecycle(initialValue = statusStore.read())
     val lastSyncStore = remember(context) { PrefsLastSyncStore(context) }
-    val lastSyncLabel = remember(status) { formatLastSync(lastSyncStore.get()) }
+    val lastSyncLabel = remember(status) {
+        resolveLastSuccessMillis(status, lastSyncStore.get())?.let(::formatCaptureDate)
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -983,7 +986,7 @@ private fun SyncSettingsSection() {
 /**
  * Ligne d'état de la synchronisation (TÂCHE 6.14) : pastille + libellé du dernier
  * résultat du worker (en cours / réussie / échec + message), et horodatage de la
- * dernière synchro réussie (curseur `last_sync_at`). Device-first : à l'état
+ * dernière synchro réussie ([SyncStatus.lastSuccessAt]). Device-first : à l'état
  * initial (aucune passe encore observée), on n'affiche rien d'alarmant.
  */
 @Composable
@@ -1038,17 +1041,6 @@ private fun SyncStatusRow(status: SyncStatus, lastSyncLabel: String?) {
             }
         }
     }
-}
-
-/**
- * Formate le curseur `last_sync_at` (horodatage serveur ISO-8601) en date/heure
- * locale lisible, ou null s'il est absent (jamais synchronisé) ou illisible.
- */
-private fun formatLastSync(iso: String?): String? {
-    if (iso.isNullOrBlank()) return null
-    return runCatching {
-        formatCaptureDate(java.time.Instant.parse(iso).toEpochMilli())
-    }.getOrNull()
 }
 
 /**

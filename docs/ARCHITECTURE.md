@@ -99,12 +99,20 @@ Index clés : GiST sur `flowers.location` (requêtes géo), GIN sur `flowers.tag
    variantes WebP à `/image-variants`. L'API valide et stocke sans réencoder ;
    les clés SHA-256 dédupliquent le contenu par propriétaire.
 4. **Synchronisation** : `GET /sync?since=` (delta créées/maj + ids supprimés) ;
-   `POST /sync/flowers` (push par lot). Conflits : last-write-wins (POC).
+   `POST /sync/flowers` (push par lot). Chaque nouvelle capture a un UUID local
+   persistant. Room 20 mémorise les téléchargements à reprendre indépendamment
+   du curseur. Voir le [contrat de synchronisation](../backend/docs/API.md#synchronisation-sync--node-19).
 5. **Partage & feed** : partage configurable (périmètre + GPS) → `GET /shared` /
    `GET /feed` (trié récent→ancien) ; notifications in-app.
-6. **Carte** : MapLibre charge les tuiles MapTiler ; les fleurs géolocalisées
-   forment une source GeoJSON clusterisée (tap cluster = zoom, tap marqueur =
-   détail).
+6. **Carte** : MapLibre demande les photos des points isolés à mesure que
+   les tuiles s'affichent. Toucher un groupe rapproche la carte jusqu'au zoom 15.
+   À partir de ce zoom, une roue affiche jusqu'à cinq photos si la place le
+   permet. Toucher une photo sur la carte ouvre la fiche locale ou la visionneuse
+   d'un ami. Le compteur ouvre le bandeau complet et « +N » le positionne sur
+   la première photo restante. Dans ce bandeau, toucher une vignette la
+   sélectionne et la toucher à nouveau l'ouvre.
+   Le lieu est résolu hors ligne. Les palettes automatique, claire et sombre
+   partagent les mêmes tuiles vectorielles et les mêmes téléchargements.
 7. **Identification** : identification collaborative entre amis (`identification-requests` + `proposals`) que le propriétaire confirme.
 
 ## 7. Sécurité
@@ -128,5 +136,6 @@ Index clés : GiST sur `flowers.location` (requêtes géo), GIN sur `flowers.tag
 Procédure complète : [deploy/README.md](../deploy/README.md).
 Un `docker compose` sur VPS lance API + PostgreSQL/PostGIS + MinIO + Caddy
 (HTTPS automatique). Le schéma SQL est appliqué au premier démarrage ; les
-données persistent sur des volumes Docker. Sauvegarde POC : `pg_dump` manuel
-(stratégie robuste reportée — NODE-30).
+données persistent sur des volumes Docker. Le [service de sauvegarde](../deploy/backup/README.md)
+peut chiffrer les exports PostgreSQL et MinIO avant envoi vers Drive. Son
+activation est indépendante du déploiement.

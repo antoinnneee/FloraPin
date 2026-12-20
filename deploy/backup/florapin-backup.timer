@@ -1,0 +1,10 @@
+[Unit]
+Description=Sauvegarde quotidienne de FloraPin
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Europe/Paris
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

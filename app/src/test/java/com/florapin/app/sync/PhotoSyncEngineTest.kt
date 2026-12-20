@@ -53,6 +53,15 @@ class MemPhotoDao : PhotoDao {
     override suspend fun setImagePendingUpload(id: Long, pending: Boolean) {
         store[id]?.let { store[id] = it.copy(imagePendingUpload = pending) }
     }
+    override suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteUrl: String,
+        remoteThumbnailUrl: String?,
+    ) {
+        store.values.find { it.serverId == serverId }?.let {
+            store[it.id] = it.copy(remoteUrl = remoteUrl, remoteThumbnailUrl = remoteThumbnailUrl)
+        }
+    }
 }
 
 private class FakePhotosApi : PhotosApi {
@@ -285,5 +294,66 @@ class PhotoSyncEngineTest {
         engine.push { "srv-flower" }
 
         assertEquals(false, dao.store[id]!!.imagePendingUpload)
+    }
+
+    @Test
+    fun reconcile_permanentlyUnavailablePhotoReturnsCompleteTrue() = runBlocking {
+        val dao = MemPhotoDao()
+        val repo = PhotoRepository(dao) { 100L }
+        val engine = PhotoSyncEngine(
+            photos = repo,
+            photosApi = FakePhotosApi(),
+            uploadPhotoImage = { _, _, _ -> },
+            cacheRemoteImageResult = { _, _ -> ImageCacheResult.PermanentlyUnavailable },
+        )
+
+        val complete = engine.reconcile(
+            flowerLocalId = 1L,
+            remote = listOf(PhotoDto("extra-missing", "https://x/missing.webp", position = 1, isCover = false)),
+        )
+
+        assertEquals(true, complete)
+    }
+
+    @Test
+    fun reconcile_deletesReplacedAndRemovedSecondaryPhotoFiles() = runBlocking {
+        val dao = MemPhotoDao()
+        val repo = PhotoRepository(dao) { 100L }
+        val replacedId = dao.insert(
+            PhotoEntity(
+                flowerLocalId = 1L,
+                serverId = "extra-1",
+                imagePath = "/photos/extra-old.webp",
+                remoteUrl = "https://x/v1.webp?sig=1",
+                syncState = SyncState.SYNCED.name,
+            ),
+        )
+        val removedId = dao.insert(
+            PhotoEntity(
+                flowerLocalId = 1L,
+                serverId = "extra-gone",
+                imagePath = "/photos/extra-gone.webp",
+                remoteUrl = "https://x/gone.webp",
+                syncState = SyncState.SYNCED.name,
+            ),
+        )
+        val deletedFiles = mutableListOf<String>()
+        val engine = PhotoSyncEngine(
+            photos = repo,
+            photosApi = FakePhotosApi(),
+            uploadPhotoImage = { _, _, _ -> },
+            cacheRemoteImageResult = { _, _ -> ImageCacheResult.Cached("/photos/extra-new.webp") },
+            deleteUnusedFile = { path -> deletedFiles += path },
+        )
+
+        val complete = engine.reconcile(
+            flowerLocalId = 1L,
+            remote = listOf(PhotoDto("extra-1", "https://x/v2.webp?sig=2", position = 1, isCover = false)),
+        )
+
+        assertEquals(true, complete)
+        assertEquals("/photos/extra-new.webp", dao.store.getValue(replacedId).imagePath)
+        assertNull(dao.store[removedId])
+        assertEquals(listOf("/photos/extra-old.webp", "/photos/extra-gone.webp"), deletedFiles)
     }
 }

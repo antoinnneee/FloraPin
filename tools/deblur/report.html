@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FloraPin · Essais de défloutage</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:3vw;max-width:1220px;color:#183b32;background:#f6f7f1;font:16px/1.5 system-ui}
+header,section,nav,footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font:normal clamp(32px,5vw,56px) Georgia;margin:12px 0}
+strong, a{color:#14624a}
+select,button{padding:10px;border:1px solid #aebfb4;background:white;border-radius:8px;font:inherit;color:inherit;max-width:100%}
+button{cursor:pointer;background:#185d46;color:white}
+label{display:grid;gap:4px;font-size:14px}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+figure{margin:0}
+img{display:block;width:100%;aspect-ratio:1;border-radius:10px}
+figcaption{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:6px 0}
+small,p{color:#466259}
+table{width:100%;text-align:right;font-variant-numeric:tabular-nums;border-collapse:collapse}
+td,th{padding:8px;border-bottom:1px solid #cfdad0}
+td:first-child,th:first-child{text-align:left}
+@media(max-width:640px){main{gap:6px}figcaption,table{font-size:12px}td,th{padding:4px}}
+</style>
+<header><strong>FLORAPIN &nbsp; / &nbsp; ESSAI LOCAL</strong><a href="mesures.csv">Toutes les mesures (CSV)</a></header>
+<h1>Retrouver les détails d’une fleur</h1>
+<nav>
+  <label>Photo<select id="photo"></select></label>
+  <label>Situation<select id="scenario"></select></label>
+  <button id="natural">Voir le premier plan flou</button>
+</nav>
+<p id="note"></p>
+<main id="grid"></main>
+<section>
+  <label>Comparaison de près<select id="model"></select></label>
+  <label>Grossissement<input type="range" min="1" max="4" step=".25" value="1" id="zoom"></label>
+</section>
+<p>Déplace le pointeur sur une image pour centrer le zoom. Maintiens le doigt ou la souris sur le résultat pour revoir l’entrée.</p>
+<main>
+  <figure><figcaption id="left"></figcaption><div style="overflow:hidden"><img id="reference" alt="Photo de référence"></div></figure>
+  <figure><figcaption id="right"></figcaption><div style="overflow:hidden"><img id="result" alt="Résultat du traitement"></div></figure>
+</main>
+<h2>Moyennes sur les quatre fleurs</h2>
+<table id="summary"></table>
+<p>Un SSIM plus proche de 1 indique une structure plus fidèle à la référence avant simulation. Chaque ligne représente quatre extraits de 256 × 256 pixels, mesurés au centre sur 224 × 224 pixels. Sans flou ajouté, le score mesure la conservation de la photo, y compris ses zones déjà floues.</p>
+<footer id="times"></footer>
+<p id="hardware"></p>
+<script>
+const data = /*DATA*/;
+const el = id => document.getElementById(id);
+const names = {input:'Entrée',onnx:'RT-Focuser · ONNX',rt:'RT-Focuser · PyTorch',restormer:'Restormer Defocus'};
+const fill = (id, entries) => Object.entries(entries).forEach(([key,label]) => el(id).add(new Option(label,key)));
+fill('photo',data.photos);
+fill('scenario',data.cases);
+fill('model',names);
+el('photo').value='orchid';
+el('scenario').value='disk4';
+el('model').value='restormer';
+let foreground=false;
+function render(){
+  const flower=el('photo').value, test=foreground?'foreground':el('scenario').value;
+  const prefix=flower+'-'+test+'-';
+  const rows=data.rows.filter(r=>r.flower===flower && r.case===test);
+  el('note').textContent=foreground
+    ? 'Observe les fleurs du bas et les bords des feuilles. Restormer précise les contours mais lisse les textures. Il manque une référence nette pour vérifier ces détails.'
+    : test==='native' ? 'Sur ces témoins, un écart faible indique que la photo a peu changé.'
+    : 'Le flou a été ajouté à la photo du site. Compare les résultats à la référence plus bas pour vérifier les détails.';
+  el('grid').innerHTML=rows.map(r=>'<figure><img alt="'+names[r.model]+'" src="'+prefix+r.model+'.png">'+
+    '<figcaption><b>'+names[r.model]+'</b><small>'+(test==='native'||foreground?'Écart moyen '+r.mae.toFixed(2)+'/255':'SSIM '+r.ssim.toFixed(3))+'</small></figcaption></figure>').join('');
+  el('left').textContent=foreground?'Premier plan · sans flou ajouté':'Référence avant simulation';
+  el('right').textContent=names[el('model').value];
+  el('reference').src=prefix+'ref.png';
+  const result=el('result'), after=prefix+el('model').value+'.png';
+  result.src=after;
+  result.onpointerdown=e=>{result.setPointerCapture(e.pointerId);result.src=prefix+'input.png';el('right').textContent='Entrée'};
+  result.onlostpointercapture=()=>{result.src=after;el('right').textContent=names[el('model').value]};
+  el('natural').textContent=foreground?'Revenir aux simulations':'Voir le premier plan flou';
+}
+el('natural').onclick=()=>{
+  foreground=!foreground;
+  el('photo').value='detail';
+  el('scenario').value='native';
+  render();
+};
+for(const id of ['photo','scenario'])el(id).onchange=()=>{foreground=false;render()};
+el('model').onchange=render;
+const pair=[el('reference'),el('result')];
+pair.forEach(im=>{
+  im.ondragstart=()=>false;
+  im.onpointermove=e=>{
+    const rect=im.parentElement.getBoundingClientRect();
+    pair.forEach(i=>i.style.transformOrigin=100*(e.clientX-rect.x)/rect.width+'% '+100*(e.clientY-rect.y)/rect.height+'%');
+  };
+});
+el('zoom').oninput=()=>pair.forEach(im=>im.style.transform='scale('+el('zoom').value+')');
+el('summary').innerHTML='<tr><th>SSIM</th>'+Object.values(names).map(n=>'<th>'+n+'</th>').join('')+'</tr>'+
+  Object.entries(data.cases).map(([key,title])=>'<tr><td>'+title+'</td>'+Object.keys(names).map(m=>{
+    const rows=data.rows.filter(r=>r.case===key && r.model===m);
+    return '<td>'+(rows.reduce((s,r)=>s+r.ssim,0)/rows.length).toFixed(3)+'</td>';
+  }).join('')+'</tr>').join('');
+for(const m of ['onnx','rt','restormer']){
+  const times=data.rows.filter(r=>r.model===m).map(r=>r.ms).sort((a,b)=>a-b);
+  el('times').append(Object.assign(document.createElement('strong'),{textContent:names[m]+' · '+times[Math.floor(times.length/2)].toFixed(1)+' ms'}));
+}
+el('hardware').textContent='Temps médian par extrait sur PC après préchauffage. ONNX sur CPU (4 threads), PyTorch sur '+data.device+'. Aucune mesure Android.';
+render();
+</script>
+</html>

@@ -18,6 +18,16 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 
 ## En préparation
 
+## Version 1.32.1 — 20 décembre 2026
+
+### Réparé
+- En cas d’échec de la synchronisation cloud, la date de dernière synchronisation réussie n’est plus remplacée par l’heure de la tentative échouée.
+- Lorsqu’une photo reste à récupérer ou n’est plus disponible en ligne, l’application affiche un message plus clair et évite les échecs de synchronisation en boucle.
+- La carte affiche désormais correctement les photos chiffrées partagées par vos amis, avec une gestion plus fluide de la mémoire.
+- La restauration d’une sauvegarde ZIP préserve le chiffrement de vos fleurs et relance automatiquement le téléchargement des photos manquantes.
+- Les données locales et clés de chiffrement ne sont plus incluses dans les sauvegardes automatiques du téléphone vers le cloud.
+- Meilleure compatibilité avec les téléphones Android 15 et 16 récents.
+
 ## Version 1.32.0 — 20 décembre 2026
 
 ### Nouveau

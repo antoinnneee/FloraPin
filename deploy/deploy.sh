@@ -20,12 +20,16 @@
 # soucis de build sur un FS Windows monté dans WSL (verrou esbuild.exe, EPERM).
 #
 # Le .env (secrets) n'est jamais copié. Il doit déjà exister sur le VPS.
-echo "Déploiement de FloraPin..."
-
 # Se placer dans le dossier du script (deploy/) quel que soit le CWD d'appel.
 cd "$(dirname "$0")" || exit 1
 # Racine du dépôt (parent de deploy/) — source des arborescences à copier.
 REPO_ROOT="$(cd .. && pwd)"
+
+# Contrôle autonome sans accès à .deployEnv ni connexion SSH.
+if [[ ${1:-} == --check-version ]]; then
+    exec bash ./play-version.sh "${PLAY_TRACK:-alpha}"
+fi
+echo "Déploiement de FloraPin..."
 
 # Charger les variables depuis .deployEnv
 if [ ! -f .deployEnv ]; then
@@ -56,6 +60,13 @@ if [ -z "$REMOTE_USER" ] || [ -z "$REMOTE_HOST" ] || [ -z "$REMOTE_DIR" ] || [ -
     echo "❌ Erreur : Variables de déploiement manquantes dans .deployEnv."
     exit 1
 fi
+
+# Résoudre avant toute écriture distante. Le poste peut avoir une version
+# de développement plus récente que celle proposée aux testeurs Google Play.
+PLAY_TRACK=${PLAY_TRACK:-alpha}
+release=$(bash ./play-version.sh "$PLAY_TRACK") || exit 1
+read -r APP_VERSION APP_VERSION_CODE <<< "$release"
+echo "Google Play ($PLAY_TRACK) : $APP_VERSION ($APP_VERSION_CODE)"
 
 # SSH multiplexing (ne demande le mot de passe qu'une fois)
 SSH_MUX_SOCKET="/tmp/ssh_mux_florapin_${REMOTE_HOST}_${REMOTE_USER}"
@@ -136,54 +147,18 @@ remote_ssh "mkdir -p '$REMOTE_DIR/backend' '$REMOTE_DIR/landing' '$REMOTE_DIR/de
 echo "📦 Synchronisation de deploy/..."
 remote_sync --exclude '.deployEnv' \
     --exclude 'docker-compose.override.yml' --exclude 'deploy.sh' \
+    --exclude 'play-version.sh' --exclude 'test-play-version.sh' --exclude '/backup/' \
     "$REPO_ROOT/deploy/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_DIR/deploy/" || exit 1
 
-# --- Version Android publiée pour l'API (/api/v1/app-version/android) ---
-# Extrait automatiquement versionCode et versionName depuis app/build.gradle.kts
-# dans backend/app-version.json AVANT le rsync de backend/, afin que l'image
-# Docker de l'API connaisse toujours la dernière version sans intervention manuelle.
-GRADLE_FILE="$REPO_ROOT/app/build.gradle.kts"
-BACKEND_VERSION_JSON="$REPO_ROOT/backend/app-version.json"
-APP_VERSION=""
-APP_VERSION_CODE=""
-if [ -f "$GRADLE_FILE" ]; then
-    APP_VERSION=$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' "$GRADLE_FILE" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-    APP_VERSION_CODE=$(grep -oE 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' "$GRADLE_FILE" | head -1 | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
-    if [ -n "$APP_VERSION" ] && [ -n "$APP_VERSION_CODE" ]; then
-        printf '{\n  "android": {\n    "latestVersionCode": %s,\n    "latestVersionName": "%s"\n  }\n}\n' \
-            "$APP_VERSION_CODE" "$APP_VERSION" > "$BACKEND_VERSION_JSON"
-        echo "🏷️  Version Android API alignée sur l'app : $APP_VERSION (versionCode $APP_VERSION_CODE)."
-    else
-        echo "⚠️  versionName/versionCode introuvable dans build.gradle.kts ; backend/app-version.json inchangé."
-    fi
-else
-    echo "ℹ️  app/build.gradle.kts absent ; backend/app-version.json inchangé (valeur commitée conservée)."
-fi
-
 echo "📦 Synchronisation de backend/..."
-remote_sync --exclude 'node_modules/' --exclude 'dist/' \
+remote_sync --exclude 'node_modules/' --exclude 'dist/' --exclude '/app-version.json' \
     "$REPO_ROOT/backend/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_DIR/backend/" || exit 1
-
-# --- Version de l'app pour la vitrine ---
-# La vitrine annonce la VRAIE version de l'app distribuée (« Bêta <ver> »).
-# La source de vérité est `versionName` dans app/build.gradle.kts, mais le dossier
-# app/ N'EST PAS synchronisé sur le VPS (le build Astro ne voit que landing/). On
-# écrit donc la version extraite dans landing/src/version.json, lu par config.ts au build.
-VERSION_JSON="$REPO_ROOT/landing/src/version.json"
-if [ -n "$APP_VERSION" ]; then
-    printf '{\n  "version": "%s"\n}\n' "$APP_VERSION" > "$VERSION_JSON"
-    echo "🏷️  Version de la vitrine alignée sur l'app : $APP_VERSION."
-elif [ -f "$GRADLE_FILE" ]; then
-    echo "⚠️  versionName introuvable dans build.gradle.kts ; version.json inchangé."
-else
-    echo "ℹ️  app/build.gradle.kts absent ; version.json inchangé (valeur commitée conservée)."
-fi
 
 # --- Changelog pour la vitrine ---
 # La page /changelog affiche le CHANGELOG_SIMPLE.md (racine du repo), version
 # grand public du journal ; le CHANGELOG.md technique reste interne. Ce fichier
 # N'EST PAS dans landing/, donc invisible du build Astro sur le VPS. On en copie
-# une version dans landing/src/ (comme version.json) AVANT le rsync de landing/.
+# une version dans landing/src/ AVANT le rsync de landing/.
 CHANGELOG_SRC="$REPO_ROOT/CHANGELOG_SIMPLE.md"
 CHANGELOG_DEST="$REPO_ROOT/landing/src/changelog.md"
 if [ -f "$CHANGELOG_SRC" ]; then
@@ -199,8 +174,14 @@ echo "📦 Synchronisation de landing/..."
 # pas construite. Sans cette exclusion, le --delete de remote_sync effacerait
 # du VPS le téléchargement en ligne au premier déploiement venu.
 remote_sync --exclude 'node_modules/' --exclude 'dist/' \
-    --exclude 'public/telechargements/' \
+    --exclude 'public/telechargements/' --exclude '/src/version.json' \
     "$REPO_ROOT/landing/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_DIR/landing/" || exit 1
+
+# Écrire les deux manifestes depuis le même résultat validé sans toucher
+# aux fichiers versionnés du poste. Arrêter avant les builds si l'écriture échoue.
+remote_ssh "cd '$REMOTE_DIR' && \
+    printf '%s\\n' '{\"android\":{\"latestVersionCode\":$APP_VERSION_CODE,\"latestVersionName\":\"$APP_VERSION\"}}' > backend/app-version.json && \
+    printf '%s\\n' '{\"version\":\"$APP_VERSION\"}' > landing/src/version.json" || exit 1
 
 # ── Compagnon Windows (facultatif) ─────────────────────────────────────────
 # Envoyée seulement si elle a été construite ici, et SANS --delete : une
@@ -274,6 +255,14 @@ else
     printf '%s' "$LOCK_HASH" > node_modules/.lock-hash
 fi
 npm run build
+# Le repli de Caddy sur l'accueil peut masquer une page absente par un HTTP 200.
+for page in reset verify; do
+    test -s "dist/$page/index.html" && ! cmp -s dist/index.html "dist/$page/index.html" || {
+        echo "Page de compte manquante ou identique à l'accueil : $page" >&2
+        exit 1
+    }
+done
+grep -Fq "$(node -p 'require("./src/version.json").version')" dist/index.html
 LANDING_SCRIPT
 )
 if ! remote_sudo "cd '$REMOTE_DIR' && sudo -S -p '' docker run --rm --pull=always -v '$REMOTE_DIR/landing':/app -v florapin-npm-cache:/root/.npm -w /app node:22-alpine sh -c 'echo $LANDING_BUILD | base64 -d | sh'"; then
@@ -324,6 +313,12 @@ fi
 
 sleep 3
 echo "🩺 Vérification de l'état des services..."
+# L'API peut conserver une surcharge administrateur plus récente. Ne pas
+# l'écraser et ne pas annoncer un succès si elle diverge de la vitrine.
+if ! remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose exec -T api node -e 'fetch(\"http://127.0.0.1:\" + process.env.PORT + \"/api/v1/app-version/android\").then(r => r.json()).then(v => { if (v.latestVersionCode !== $APP_VERSION_CODE || v.latestVersionName !== \"$APP_VERSION\") process.exit(1) })'"; then
+    echo "❌ Version Android servie différente de $APP_VERSION ($APP_VERSION_CODE) ou API inaccessible. Vérifier la console admin et les surcharges de version."
+    exit 1
+fi
 if remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml ps"; then
     echo "✅ Déploiement terminé ! Stack FloraPin (re)démarrée sur $REMOTE_HOST."
     echo "   Vitrine : https://<DOMAIN>/   ·   API : https://<DOMAIN>/api/v1"

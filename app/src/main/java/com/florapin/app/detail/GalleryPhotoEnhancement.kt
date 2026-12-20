@@ -145,6 +145,7 @@ internal class GalleryPhotoEnhancement(
                             database.flowerDao().update(photo.flower.copy(
                                 imagePath = destination.absolutePath,
                                 imagePendingUpload = photo.flower.serverId != null,
+                                mediaPendingDownload = false,
                             ))
                         } else {
                             database.photoDao().update(extra.copy(

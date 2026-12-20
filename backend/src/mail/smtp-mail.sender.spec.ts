@@ -9,7 +9,7 @@ describe('SmtpMailSender', () => {
         return { messageId: 'x' };
       },
     };
-    const sender = new SmtpMailSender(transport, 'FloraPin <no-reply@florapin.fr>');
+    const sender = new SmtpMailSender(transport, 'FloraPin <pattounecorp@gmail.com>');
 
     await sender.send({
       to: 'alice@flora.pin',
@@ -20,7 +20,7 @@ describe('SmtpMailSender', () => {
 
     expect(sent).toEqual([
       {
-        from: 'FloraPin <no-reply@florapin.fr>',
+        from: 'FloraPin <pattounecorp@gmail.com>',
         to: 'alice@flora.pin',
         subject: 'Sujet',
         html: '<p>Bonjour</p>',

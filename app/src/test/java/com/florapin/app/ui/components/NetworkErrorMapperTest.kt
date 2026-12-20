@@ -1,5 +1,6 @@
 package com.florapin.app.ui.components
 
+import com.florapin.app.sync.IncompleteMediaDownloadException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -73,6 +74,14 @@ class NetworkErrorMapperTest {
         val info = networkErrorInfo(IllegalStateException("boom"))
         assertEquals(NetworkErrorKind.UNKNOWN, info.kind)
         assertEquals("Une erreur inattendue est survenue. Réessayez.", info.message)
+        assertTrue(info.isRetryable)
+    }
+
+    @Test
+    fun `IncompleteMediaDownloadException donne un message photo dedie`() {
+        val info = networkErrorInfo(IncompleteMediaDownloadException("incomplet"))
+        assertEquals(NetworkErrorKind.SERVER_UNREACHABLE, info.kind)
+        assertEquals("Certaines photos n'ont pas pu être téléchargées. Réessayez.", info.message)
         assertTrue(info.isRetryable)
     }
 

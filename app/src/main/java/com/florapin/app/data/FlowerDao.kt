@@ -63,6 +63,22 @@ interface FlowerDao {
     )
     suspend fun pendingDownloads(): List<String>
 
+    /** Pose/lève le marqueur de téléchargement média en attente pour un serverId. */
+    @Query("UPDATE flowers SET mediaPendingDownload = :pending WHERE serverId = :serverId")
+    suspend fun setMediaPendingDownload(serverId: String, pending: Boolean)
+
+    /** Met à jour les URLs distantes après un upload réussi et lève la reprise. */
+    @Query(
+        "UPDATE flowers SET remoteImageUrl = :remoteImageUrl, " +
+            "remoteThumbnailUrl = :remoteThumbnailUrl, mediaPendingDownload = 0 " +
+            "WHERE serverId = :serverId",
+    )
+    suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteImageUrl: String,
+        remoteThumbnailUrl: String?,
+    )
+
     /** Flux d'une fleur non supprimée (émet null si supprimée/inexistante). */
     @Query("SELECT * FROM flowers WHERE id = :id AND deletedAt IS NULL")
     fun observeById(id: Long): Flow<FlowerEntity?>
@@ -140,7 +156,8 @@ interface FlowerDao {
     /** Suppression logique d'une fleur identifiée par son id serveur (pull). */
     @Query(
         "UPDATE flowers SET deletedAt = :deletedAt, updatedAt = :deletedAt, " +
-            "syncState = 'SYNCED' WHERE serverId = :serverId",
+            "syncState = 'SYNCED', imagePath = '', mediaPendingDownload = 0 " +
+            "WHERE serverId = :serverId",
     )
     suspend fun softDeleteByServerId(serverId: String, deletedAt: Long)
 

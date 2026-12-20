@@ -42,6 +42,7 @@ private class FakePhotoDao : PhotoDao {
     override suspend fun setImagePendingUpload(id: Long, pending: Boolean) {
         store[id]?.let { store[id] = it.copy(imagePendingUpload = pending) }
     }
+    override suspend fun updateRemoteMediaUrls(serverId: String, remoteUrl: String, remoteThumbnailUrl: String?) = Unit
 }
 
 class PhotoRepositoryTest {

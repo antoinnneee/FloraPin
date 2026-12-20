@@ -256,6 +256,15 @@ class FlowerRepository(private val dao: FlowerDao) {
 
     suspend fun pendingDownloads(): List<String> = dao.pendingDownloads()
 
+    suspend fun setMediaPendingDownload(serverId: String, pending: Boolean) =
+        dao.setMediaPendingDownload(serverId, pending)
+
+    suspend fun updateRemoteMediaUrls(
+        serverId: String,
+        remoteImageUrl: String,
+        remoteThumbnailUrl: String?,
+    ) = dao.updateRemoteMediaUrls(serverId, remoteImageUrl, remoteThumbnailUrl)
+
     /** Insère une fleur distante reçue par sync (autre appareil). */
     suspend fun insert(flower: FlowerEntity): Long = dao.insert(flower)
 

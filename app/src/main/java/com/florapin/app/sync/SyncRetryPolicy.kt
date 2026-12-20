@@ -11,6 +11,13 @@ import retrofit2.HttpException
 class MissingLocalImageException(message: String) : IOException(message)
 
 /**
+ * Signal qu'au moins une photo distante reste en attente de téléchargement en
+ * fin de passe : reste transitoire (`IOException`) mais dispose d'un libellé
+ * dédié côté UI pour ne pas accuser à tort le Wi-Fi ou le mode avion.
+ */
+class IncompleteMediaDownloadException(message: String) : IOException(message)
+
+/**
  * Politique de relance WorkManager pour [SyncWorker] et [ImageCompressionWorker].
  *
  * Évite toute boucle infinie de retry sur erreur permanente (HTTP 4xx hors

@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!export.py
+!backup.sh
+!requirements.txt
+!wheels/*.whl

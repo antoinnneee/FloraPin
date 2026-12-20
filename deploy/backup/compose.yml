@@ -1,0 +1,31 @@
+# Projet Compose autonome. Les noms db et minio sont résolus sur les deux
+# réseaux de l'API existante, sans consommer d'adresse supplémentaire.
+# Restic tourne sur l'hôte car Docker Snap isole son espace de montage du
+# montage FUSE /data/googleDrive. Ce conteneur ne voit ni la clé Restic
+# ni le dépôt chiffré ; il ne transmet que le flux ZIP64 sur stdout.
+services:
+  backup:
+    image: florapin-drive-backup:1
+    pull_policy: never
+    network_mode: "container:${FLORA_API_CONTAINER:?API indisponible}"
+    environment:
+      PGHOST: db
+      PGCONNECT_TIMEOUT: 15
+      PGUSER: ${DATABASE_USER:?}
+      PGDATABASE: ${DATABASE_NAME:?}
+      PGPASSWORD: ${DATABASE_PASSWORD:?}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${MINIO_BUCKET:-florapin}
+      AWS_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:?}
+      INCOMPLETE_FILE: /state/incomplete
+    volumes:
+      - ../state:/state
+    read_only: true
+    # Docker Snap sur le VPS refuse exec avec no-new-privileges.
+    # Conserver même pour les sous-processus un ensemble de capacités vide.
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:mode=0700,size=256m
+    mem_limit: 768m
+    cpus: 1.0

@@ -1,5 +1,6 @@
 package com.florapin.app.ui.components
 
+import com.florapin.app.sync.IncompleteMediaDownloadException
 import retrofit2.HttpException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -72,6 +73,10 @@ fun networkErrorInfo(
     // AVANT le cas IOException générique.
     is SocketTimeoutException -> NetworkErrorInfo(
         "Le serveur met trop de temps à répondre. Réessayez.",
+        NetworkErrorKind.SERVER_UNREACHABLE,
+    )
+    is IncompleteMediaDownloadException -> NetworkErrorInfo(
+        "Certaines photos n'ont pas pu être téléchargées. Réessayez.",
         NetworkErrorKind.SERVER_UNREACHABLE,
     )
     is UnknownHostException -> NetworkErrorInfo(

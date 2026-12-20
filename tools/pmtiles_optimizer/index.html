@@ -1,0 +1,1487 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FloraPin — Optimiseur &amp; Prévisualisation PMTiles</title>
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c1611;
+      --panel: #13231b;
+      --panel-2: #182d22;
+      --line: #294537;
+      --text: #eef7f1;
+      --muted: #9ab3a5;
+      --accent: #7ed69c;
+      --accent-2: #4aa86f;
+      --pollen: #f0c96e;
+      --warn: #f0a85b;
+      --danger: #f08378;
+      --c-bldg: #e79d69;
+      --c-road: #7ed69c;
+      --c-nature: #54b9a6;
+      --c-label: #7db4f0;
+      --c-poi: #c395ec;
+      --c-other: #8ba195;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top right, #1a3527, var(--bg) 52%);
+      color: var(--text);
+      font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 20px 20px 44px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: clamp(20px, 2.5vw, 28px); letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px; font-size: 15.5px; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    p { margin: 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.9em;
+      background: rgba(126, 214, 156, 0.1);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    button, select, input[type="text"], input[type="number"] {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0d1913;
+      color: var(--text);
+      padding: 8px 11px;
+      min-width: 0;
+    }
+    select, input[type="text"] { width: 100%; max-width: 100%; }
+    button {
+      background: #1f4431;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    button:hover { background: #2a5941; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      color: #0b1c12;
+      border-color: var(--accent);
+    }
+    button.primary:hover { background: #96e4b0; }
+    button.ghost { background: transparent; }
+    button.ghost:hover { background: #193125; }
+    button.small { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    button.active {
+      background: #214a34;
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    /* Grille principale — min-width: 0 partout pour éviter tout débordement */
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    .stack { display: grid; gap: 16px; min-width: 0; }
+    .panel {
+      background: color-mix(in srgb, var(--panel) 96%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 18px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      min-width: 0;
+      overflow: hidden;
+    }
+    .field { display: grid; gap: 6px; margin-bottom: 14px; min-width: 0; }
+    .field:last-child { margin-bottom: 0; }
+    .field-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .field-head .lbl { font-weight: 600; font-size: 13px; color: var(--text); }
+    .field-head .val {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      background: #143222;
+      border: 1px solid #2a5b40;
+      padding: 1px 8px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+    .hint { font-size: 12px; color: var(--muted); }
+
+    /* Sliders personnalisés */
+    .slider-wrap { display: grid; gap: 4px; min-width: 0; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 99px;
+      background: #1b3628;
+      border: 1px solid #2b4c3b;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0c1a12;
+      box-shadow: 0 0 0 2px rgba(126, 214, 156, 0.25);
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #0c1a12;
+      cursor: pointer;
+    }
+    .ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 2px;
+    }
+
+    .seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 6px;
+    }
+    .seg button {
+      background: #0d1913;
+      color: var(--muted);
+      font-weight: 500;
+      padding: 7px 6px;
+      font-size: 12.5px;
+    }
+    .seg button.active {
+      background: #214a34;
+      color: var(--text);
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    .checks { display: grid; gap: 7px; }
+    .check {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: #0e1c15;
+      border: 1px solid #1e3529;
+      cursor: pointer;
+    }
+    .check input { margin-top: 3px; accent-color: var(--accent); flex: none; }
+    .check strong { display: block; font-size: 12.5px; }
+    .check span { display: block; font-size: 11.5px; color: var(--muted); }
+
+    /* Carte Avant / Après */
+    .map-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .city-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .map-stage {
+      position: relative;
+      height: 450px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #2b4b3a;
+      background: #0a140f;
+      user-select: none;
+    }
+    .map-stage.side-by-side {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+      background: #2b4b3a;
+    }
+    .map-pane {
+      position: absolute;
+      inset: 0;
+    }
+    .map-stage.side-by-side .map-pane {
+      position: relative;
+      inset: auto;
+      width: 100%;
+      height: 100%;
+      clip-path: none !important;
+    }
+    .map-label {
+      position: absolute;
+      top: 10px;
+      z-index: 12;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    .map-label.left {
+      left: 10px;
+      background: rgba(15, 29, 22, 0.85);
+      border: 1px solid #3c5f4c;
+      color: #d7e8de;
+    }
+    .map-label.right {
+      right: 10px;
+      background: rgba(18, 49, 32, 0.9);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+    }
+    .map-hud {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      z-index: 12;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(12, 22, 17, 0.85);
+      border: 1px solid #2d4c3b;
+      font-size: 11.5px;
+      color: var(--text);
+      pointer-events: none;
+    }
+    .map-legend {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      z-index: 12;
+      display: flex;
+      gap: 10px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(12, 22, 17, 0.85);
+      border: 1px solid #2d4c3b;
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .split-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: var(--accent);
+      z-index: 15;
+      cursor: ew-resize;
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.7);
+    }
+    .split-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #0b1c12;
+      font-weight: 900;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #0b1c12;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      cursor: ew-resize;
+    }
+    .map-stage.side-by-side .split-divider { display: none; }
+    .map-empty {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 8px;
+      background: rgba(10, 20, 15, 0.92);
+    }
+
+    /* Visualisation taille */
+    .hero-size {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: #0e1c15;
+      border: 1px solid #233c2f;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .kpi small { color: var(--muted); display: block; font-size: 11.5px; }
+    .kpi strong { font-size: 24px; display: block; margin-top: 3px; letter-spacing: -0.02em; }
+    .kpi.highlight { border-color: var(--accent); background: #12291d; }
+    .kpi.highlight strong { color: var(--accent); }
+
+    .badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+    }
+    .badge.lossless { background: #143624; border: 1px solid #2e6e4a; color: #b7f4cc; }
+    .badge.near_invisible { background: #17342b; border: 1px solid #30685b; color: #b8efe4; }
+    .badge.moderate { background: #3b2d15; border: 1px solid #755825; color: #f7d996; }
+    .badge.visible { background: #3e211f; border: 1px solid #7b3e3a; color: #ffbeb8; }
+
+    .compare-bars { display: grid; gap: 9px; margin-bottom: 14px; }
+    .bar-row { display: grid; gap: 4px; }
+    .bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+    .track {
+      height: 14px;
+      background: #0b140f;
+      border-radius: 99px;
+      overflow: hidden;
+      border: 1px solid #20372b;
+    }
+    .fill-orig { height: 100%; background: #3b5848; border-radius: 99px; }
+    .fill-opt {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-2), var(--accent));
+      border-radius: 99px;
+      transition: width 0.2s ease;
+    }
+
+    .stacked {
+      display: flex;
+      height: 20px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0b140f;
+      border: 1px solid #20372b;
+      margin-bottom: 10px;
+    }
+    .stacked > div { height: 100%; transition: width 0.2s ease; }
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 7px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      background: #0e1c15;
+      font-size: 12px;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 5px;
+      flex: none;
+    }
+
+    .file-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .file-row input[type="text"] { flex: 1 1 180px; }
+    .progress-wrap { margin-top: 12px; display: none; gap: 6px; }
+    .progress-wrap.visible { display: grid; }
+    .error { color: var(--danger); font-size: 12.5px; margin-top: 6px; }
+    .ok { color: var(--accent); font-size: 12.5px; margin-top: 6px; }
+    .zoom-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    .zoom-table th, .zoom-table td { padding: 4px 8px; border-bottom: 1px solid #1f352a; text-align: left; }
+    .zoom-table th { color: var(--muted); }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      background: #1d3c2c;
+      color: var(--accent);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>🌿 Optimiseur &amp; Prévisualisation PMTiles — FloraPin</h1>
+      <p class="muted">Ajuste les sliders, compare la carte <strong>Original vs Optimisé</strong> en direct sur tes vraies tuiles France, puis exporte le <code>.pmtiles</code>.</p>
+    </div>
+    <div class="presets">
+      <button class="ghost" data-preset="raw">📦 Brut (aucune perte)</button>
+      <button class="ghost" data-preset="lossless">✨ Quasi invisible (bâtiments z14)</button>
+      <button class="ghost" data-preset="balanced">⚖️ Équilibré (z13 + bâtiments)</button>
+      <button class="ghost" data-preset="nature">🌲 Nature léger (sans bâtiments)</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- COLONNE GAUCHE : SOURCE + SLIDERS -->
+    <div class="stack">
+      <section class="panel">
+        <h2>
+          <span>1. Archive source</span>
+          <span class="pill" id="modeBadge">Initialisation…</span>
+        </h2>
+
+        <div class="field" id="localFilesWrap" style="display:none">
+          <div class="field-head">
+            <span class="lbl">Fichiers locaux détectés (<code>data/</code>)</span>
+          </div>
+          <div class="file-row">
+            <select id="localFileSelect" style="flex:1"></select>
+            <button id="loadLocalBtn" type="button" class="small">Charger</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Fichier <code>.pmtiles</code> local</span>
+          </div>
+          <div class="file-row">
+            <input id="inputPath" type="text" placeholder="Chemin vers un fichier .pmtiles" />
+            <button id="browseInput" type="button" class="small">Parcourir…</button>
+            <button id="clearFile" type="button" class="ghost small" style="display:none">Simulateur</button>
+          </div>
+          <p class="hint" id="fileInfo">Charge un <code>.pmtiles</code> pour activer la carte Avant/Après et la mesure sur tuiles réelles.</p>
+          <p class="error" id="fileError"></p>
+        </div>
+
+        <div class="field" id="simRegionField">
+          <div class="field-head">
+            <span class="lbl">Zone de simulation (sans fichier)</span>
+          </div>
+          <select id="region"></select>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Sliders d'optimisation</h2>
+
+        <!-- Slider 1 : Zoom max -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Zoom maximal conservé</span>
+            <span class="val" id="valMaxZoom">z14</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="sMaxZoom" type="range" min="10" max="15" step="1" value="14" />
+            <div class="ticks"><span>z10</span><span>z11</span><span>z12</span><span>z13</span><span>z14</span><span>z15</span></div>
+          </div>
+          <span class="hint">MapLibre sur-zoome proprement en vectoriel (z13 reste très net jusqu'à z16–z18).</span>
+        </div>
+
+        <!-- Slider 2 : Zoom d'apparition des bâtiments -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Apparition des bâtiments</span>
+            <span class="val" id="valBldgZoom">Dès z13</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="sBldgZoom" type="range" min="11" max="16" step="1" value="13" />
+            <div class="ticks"><span>Tous (z11+)</span><span>z12</span><span>z13</span><span>z14</span><span>z15</span><span>Aucun</span></div>
+          </div>
+          <span class="hint">Masquer les bâtiments en vue large (≤ z12) allège sans perte en vue rue.</span>
+        </div>
+
+        <!-- Slider 3 : Taille minimale bâtiment -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Filtrer les petits bâtiments (taille min.)</span>
+            <span class="val" id="valMinBldg">0 px (tous)</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="sMinBldg" type="range" min="0" max="48" step="2" value="0" />
+            <div class="ticks"><span>0 px (tous)</span><span>12 px</span><span>24 px</span><span>36 px</span><span>48 px</span></div>
+          </div>
+          <span class="hint">Retire uniquement les micro-cabanons/garages en dessous du seuil (en unités <code>extent</code>).</span>
+        </div>
+
+        <!-- Slider 4 : Précision extent -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Précision géométrique (<code>extent</code> MVT)</span>
+            <span class="val" id="valExtent">2048 (0,25 px)</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="sExtent" type="range" min="0" max="3" step="1" value="2" />
+            <div class="ticks"><span>512</span><span>1024</span><span>2048</span><span>4096 (natif)</span></div>
+          </div>
+          <span class="hint"><code>2048</code> offre une précision sous-pixel (0,25 px) quasi indétectable à l'œil nu.</span>
+        </div>
+
+        <!-- Slider 5 : Simplification Douglas-Peucker -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Simplification géométrique (Douglas-Peucker)</span>
+            <span class="val" id="valSimplify">0 px (aucune)</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="sSimplify" type="range" min="0" max="4" step="0.5" value="0" />
+            <div class="ticks"><span>0</span><span>1 px</span><span>2 px</span><span>3 px</span><span>4 px</span></div>
+          </div>
+          <span class="hint">Supprime les sommets quasi alignés sur bâtiments, routes et forêts (teste 0,5–1,5 px sur la carte).</span>
+        </div>
+
+        <!-- Slider 6 : Compression -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Compression finale</span>
+            <span class="val" id="valComp">gzip niveau 9</span>
+          </div>
+          <div class="seg" data-seg="compression" style="margin-bottom:6px">
+            <button type="button" data-val="gzip" class="active">gzip (MapLibre)</button>
+            <button type="button" data-val="brotli" id="btnBrotli">brotli</button>
+            <button type="button" data-val="zstd" id="btnZstd">zstd</button>
+          </div>
+          <div class="slider-wrap" id="gzipSliderWrap">
+            <input id="sGzip" type="range" min="1" max="9" step="1" value="9" />
+            <div class="ticks"><span>Rapide (1)</span><span>Standard (6)</span><span>Max (9)</span></div>
+          </div>
+        </div>
+
+        <!-- Langues & attributs -->
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Langues conservées (<code>name:*</code>)</span>
+          </div>
+          <div class="file-row">
+            <input id="languages" type="text" value="fr, en" />
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;white-space:nowrap">
+              <input id="keepAllLanguages" type="checkbox" /> Toutes (~45)
+            </label>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="lbl">Nettoyage des attributs &amp; couches annexes</span>
+          </div>
+          <div class="checks">
+            <label class="check">
+              <input id="strip3d" type="checkbox" checked />
+              <div><strong>Retirer les tags 3D</strong><span><code>height</code>, <code>min_height</code>, <code>render_height</code>, <code>colour</code>.</span></div>
+            </label>
+            <label class="check">
+              <input id="stripExtra" type="checkbox" checked />
+              <div><strong>Retirer les métadonnées invisibles</strong><span><code>wikidata</code>, <code>ref:FR:FANTOIR</code>, <code>pgf:*</code>, <code>script*</code>…</span></div>
+            </label>
+            <label class="check">
+              <input id="stripIds" type="checkbox" checked />
+              <div><strong>Retirer les identifiants internes</strong><span>Économie pure sans impact visuel.</span></div>
+            </label>
+            <label class="check">
+              <input id="dropHouse" type="checkbox" checked />
+              <div><strong>Retirer les numéros de rue</strong><span><code>housenumber</code> / <code>addr_housenumber</code>.</span></div>
+            </label>
+            <label class="check">
+              <input id="dropPois" type="checkbox" />
+              <div><strong>Retirer les POIs commerciaux (<code>pois</code>)</strong><span>Allège surtout les centres-villes.</span></div>
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- COLONNE DROITE : CARTE LIVE AVANT/APRÈS + VISUALISATION TAILLE + EXPORT -->
+    <div class="stack">
+      <section class="panel">
+        <h2>
+          <span>Prévisualisation interactive Avant / Après (tuiles réelles)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="modeSplitBtn" type="button" class="small active">Rideau Avant/Après</button>
+            <button id="modeSideBtn" type="button" class="small ghost">Côte à côte</button>
+          </div>
+        </h2>
+
+        <div class="map-toolbar">
+          <div class="city-bar">
+            <button type="button" class="small ghost" data-fly="2.3522,48.8566,14.5">Paris (dense)</button>
+            <button type="button" class="small ghost" data-fly="4.8357,45.7640,14.5">Lyon</button>
+            <button type="button" class="small ghost" data-fly="-0.5792,44.8378,14.5">Bordeaux</button>
+            <button type="button" class="small ghost" data-fly="2.7016,48.4047,13.5">Fontainebleau (forêt)</button>
+            <button type="button" class="small ghost" data-fly="6.8694,45.9237,13.5">Chamonix (Alpes)</button>
+            <button type="button" class="small ghost" data-fly="2.2,46.6,5.8">France entière</button>
+          </div>
+          <span class="hint" id="mapStatus">Déplace le rideau vert ou zoome avec la molette</span>
+        </div>
+
+        <div class="map-stage" id="mapStage">
+          <div class="map-pane" id="mapOriginal"></div>
+          <div class="map-pane" id="mapOptimized"></div>
+          <div class="map-label left">ORIGINAL (brut)</div>
+          <div class="map-label right" id="optMapLabel">OPTIMISÉ (live)</div>
+          <div class="map-hud" id="mapHud">Zoom : —</div>
+          <div class="map-legend">
+            <span><i class="dot" style="background:#d98a5b"></i>Bâtiments</span>
+            <span><i class="dot" style="background:#3e7d57"></i>Forêts/parcs</span>
+            <span><i class="dot" style="background:#3d799e"></i>Eau</span>
+            <span><i class="dot" style="background:#e6dcc8"></i>Routes</span>
+            <span><i class="dot" style="background:#c395ec"></i>POIs</span>
+          </div>
+          <div class="split-divider" id="splitDivider">
+            <div class="split-handle" title="Glisser pour comparer Original / Optimisé">⇄</div>
+          </div>
+          <div class="map-empty" id="mapEmpty">
+            <strong>Aucun fichier <code>.pmtiles</code> chargé</strong>
+            <span class="muted">Charge <code>france.pmtiles</code> dans le panneau de gauche pour comparer Original vs Optimisé en direct.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Visualisation de la taille finale</h2>
+
+        <div class="hero-size">
+          <div class="kpi">
+            <small>Archive source</small>
+            <strong id="kpiOrig">—</strong>
+          </div>
+          <div class="kpi highlight">
+            <small>Taille finale estimée</small>
+            <strong id="kpiFinal">—</strong>
+          </div>
+          <div class="kpi">
+            <small>Économie</small>
+            <strong id="kpiSaved">—</strong>
+          </div>
+          <div class="kpi" id="kpiOfflineBox">
+            <small>Zone hors ligne 20×20 km</small>
+            <strong id="kpiOffline">—</strong>
+          </div>
+        </div>
+
+        <div id="visualBadge" class="badge lossless">—</div>
+
+        <div class="compare-bars">
+          <div class="bar-row">
+            <div class="bar-head"><span>Original (100 %)</span><span id="barOrigText">—</span></div>
+            <div class="track"><div class="fill-orig" style="width:100%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Avec ta configuration</span><span id="barFinalText">—</span></div>
+            <div class="track"><div class="fill-opt" id="barFinalFill" style="width:50%"></div></div>
+          </div>
+        </div>
+
+        <h2>Répartition par poste dans le fichier final</h2>
+        <div class="stacked" id="stackedBar"></div>
+        <div class="legend" id="legend"></div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Générer le fichier <code>.pmtiles</code> optimisé</h2>
+        <p class="muted" style="margin-bottom:10px">
+          Ré-encode intégralement le fichier source chargé ci-dessus en une nouvelle archive PMTiles v3 dédupliquée et compatible MapLibre.
+        </p>
+        <div class="file-row">
+          <input id="outputPath" type="text" placeholder="Fichier de sortie (ex. france-florapin.pmtiles)" />
+          <button id="browseOutput" type="button" class="small">Choisir sortie…</button>
+          <button id="runOptimize" type="button" class="primary" disabled>Optimiser le .pmtiles</button>
+        </div>
+        <div class="progress-wrap" id="progressWrap">
+          <div class="bar-head"><span id="progressLabel">En cours…</span><span id="progressPct">0 %</span></div>
+          <div class="track"><div class="fill-opt" id="progressFill" style="width:0%"></div></div>
+        </div>
+        <p class="error" id="jobError"></p>
+        <p class="ok" id="jobDone"></p>
+      </section>
+
+      <section class="panel" id="realFilePanel" style="display:none">
+        <h2>Détails de l'archive chargée</h2>
+        <p class="muted" id="realMeta"></p>
+        <table class="zoom-table">
+          <thead><tr><th>Zoom</th><th>Tuiles</th><th>Taille source</th></tr></thead>
+          <tbody id="zoomRows"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="/vendor/maplibre-gl.js"></script>
+<script>
+const EXTENT_STEPS = [512, 1024, 2048, 4096];
+const COLORS = {
+  buildings: 'var(--c-bldg)',
+  building: 'var(--c-bldg)',
+  roads: 'var(--c-road)',
+  transportation: 'var(--c-road)',
+  nature_water: 'var(--c-nature)',
+  landuse: 'var(--c-nature)',
+  water: 'var(--c-nature)',
+  earth: '#4b7e6b',
+  labels_lang: 'var(--c-label)',
+  places: 'var(--c-label)',
+  place: 'var(--c-label)',
+  poi_addresses: 'var(--c-poi)',
+  pois: 'var(--c-poi)',
+  poi: 'var(--c-poi)',
+};
+const PALETTE = ['var(--c-bldg)', 'var(--c-road)', 'var(--c-nature)', 'var(--c-label)', 'var(--c-poi)', 'var(--c-other)'];
+
+const state = {
+  compression: 'gzip',
+  realFile: null,
+  caps: { gzip6: true, gzip9: true, brotli: false, zstd: false },
+  previewTimer: null,
+  mapRefreshTimer: null,
+  mapOrig: null,
+  mapOpt: null,
+  syncing: false,
+  splitPct: 50,
+  sideBySide: false,
+  optVersion: 0,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function fmtSize(mb) {
+  if (mb >= 1024) return (mb / 1024).toFixed(2).replace('.', ',') + ' Go';
+  if (mb >= 10) return mb.toFixed(0) + ' Mo';
+  return mb.toFixed(2).replace('.', ',') + ' Mo';
+}
+
+function getConfig() {
+  const extentIdx = Number($('sExtent').value);
+  return {
+    region_id: $('region').value,
+    file_path: state.realFile ? state.realFile.file_path : null,
+    max_zoom: Number($('sMaxZoom').value),
+    buildings_min_zoom: Number($('sBldgZoom').value),
+    min_building_bbox_px: Number($('sMinBldg').value),
+    target_extent: EXTENT_STEPS[extentIdx] || 2048,
+    simplify_tolerance_px: Number($('sSimplify').value),
+    languages: $('languages').value,
+    keep_all_languages: $('keepAllLanguages').checked,
+    strip_3d_tags: $('strip3d').checked,
+    strip_extra_tags: $('stripExtra').checked,
+    strip_feature_ids: $('stripIds').checked,
+    drop_housenumbers: $('dropHouse').checked,
+    drop_urban_pois: $('dropPois').checked,
+    compression: state.compression,
+    gzip_level: Number($('sGzip').value),
+  };
+}
+
+function updateSliderLabels() {
+  const cfg = getConfig();
+  $('valMaxZoom').textContent = `z${cfg.max_zoom}` + (cfg.max_zoom >= 14 ? ' (complet)' : cfg.max_zoom === 13 ? ' (sur-zoom net)' : ' (léger)');
+
+  if (cfg.buildings_min_zoom >= 16) {
+    $('valBldgZoom').textContent = 'Aucun bâtiment';
+  } else if (cfg.buildings_min_zoom <= 11) {
+    $('valBldgZoom').textContent = 'Tous (dès z11)';
+  } else {
+    $('valBldgZoom').textContent = `Dès z${cfg.buildings_min_zoom}`;
+  }
+
+  $('valMinBldg').textContent = cfg.min_building_bbox_px === 0
+    ? '0 px (tout garder)'
+    : `< ${cfg.min_building_bbox_px} px filtrés`;
+
+  const extNotes = { 4096: 'natif', 2048: '0,25 px', 1024: '0,5 px', 512: '1 px' };
+  $('valExtent').textContent = `${cfg.target_extent} (${extNotes[cfg.target_extent] || ''})`;
+
+  $('valSimplify').textContent = cfg.simplify_tolerance_px === 0
+    ? '0 px (aucune)'
+    : `${cfg.simplify_tolerance_px.toFixed(1).replace('.', ',')} px`;
+
+  if (cfg.compression === 'gzip') {
+    $('valComp').textContent = `gzip niveau ${cfg.gzip_level}`;
+    $('gzipSliderWrap').style.display = '';
+  } else {
+    $('valComp').textContent = cfg.compression;
+    $('gzipSliderWrap').style.display = 'none';
+  }
+}
+
+function setComp(val) {
+  state.compression = val;
+  document.querySelectorAll('.seg[data-seg="compression"] button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.val === val);
+  });
+  updateSliderLabels();
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body !== undefined ? 'POST' : 'GET',
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || ('Erreur HTTP ' + res.status));
+  return data;
+}
+
+/* -------------------------------------------------------------------------
+ * Style MapLibre local (100 % autonome, sans CDN ni serveur de glyphes)
+ * Supporte automatiquement Protomaps v4 et OpenMapTiles / OpenFreeMap.
+ * ------------------------------------------------------------------------- */
+function buildVectorStyle(tileUrl, schema, maxZoom) {
+  const isProtomaps = schema === 'protomaps';
+  const layers = [
+    { id: 'bg', type: 'background', paint: { 'background-color': '#d7e3d8' } },
+  ];
+
+  if (isProtomaps) {
+    layers.push(
+      { id: 'earth', type: 'fill', source: 'v', 'source-layer': 'earth', paint: { 'fill-color': '#ece8dc' } },
+      {
+        id: 'landuse-green',
+        type: 'fill',
+        source: 'v',
+        'source-layer': 'landuse',
+        filter: ['in', ['get', 'kind'], ['literal', ['park', 'forest', 'wood', 'nature_reserve', 'national_park', 'meadow', 'grass', 'garden', 'orchard', 'vineyard', 'scrub', 'farmland', 'recreation_ground']]],
+        paint: { 'fill-color': '#b9d8b5', 'fill-opacity': 0.85 },
+      },
+      {
+        id: 'landuse-urban',
+        type: 'fill',
+        source: 'v',
+        'source-layer': 'landuse',
+        filter: ['in', ['get', 'kind'], ['literal', ['residential', 'commercial', 'industrial', 'retail', 'pedestrian']]],
+        paint: { 'fill-color': '#e4ded0', 'fill-opacity': 0.7 },
+      },
+      { id: 'water-fill', type: 'fill', source: 'v', 'source-layer': 'water', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#8fc0dc' } },
+      { id: 'water-line', type: 'line', source: 'v', 'source-layer': 'water', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': '#7ab0cf', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.8, 14, 2.5] } },
+      { id: 'boundaries', type: 'line', source: 'v', 'source-layer': 'boundaries', paint: { 'line-color': '#8a958f', 'line-width': 1, 'line-dasharray': [3, 2] } },
+      {
+        id: 'roads-minor',
+        type: 'line',
+        source: 'v',
+        'source-layer': 'roads',
+        filter: ['in', ['get', 'kind'], ['literal', ['minor_road', 'path', 'other']]],
+        paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 15, 3.2] },
+      },
+      {
+        id: 'roads-major-casing',
+        type: 'line',
+        source: 'v',
+        'source-layer': 'roads',
+        filter: ['in', ['get', 'kind'], ['literal', ['major_road', 'medium_road', 'highway']]],
+        paint: { 'line-color': '#c7b89c', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.4, 15, 7.5] },
+      },
+      {
+        id: 'roads-major',
+        type: 'line',
+        source: 'v',
+        'source-layer': 'roads',
+        filter: ['in', ['get', 'kind'], ['literal', ['major_road', 'medium_road', 'highway']]],
+        paint: {
+          'line-color': ['match', ['get', 'kind'], 'highway', '#f2bd6b', 'major_road', '#f7df99', '#ffffff'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.9, 15, 5.5],
+        },
+      },
+      {
+        id: 'buildings-fill',
+        type: 'fill',
+        source: 'v',
+        'source-layer': 'buildings',
+        paint: { 'fill-color': '#d79a72', 'fill-opacity': 0.88 },
+      },
+      {
+        id: 'buildings-outline',
+        type: 'line',
+        source: 'v',
+        'source-layer': 'buildings',
+        paint: { 'line-color': '#8f5534', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 15, 1.1] },
+      },
+      {
+        id: 'pois-dots',
+        type: 'circle',
+        source: 'v',
+        'source-layer': 'pois',
+        minzoom: 13,
+        paint: { 'circle-radius': 3, 'circle-color': '#8c4cc7', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 },
+      },
+      {
+        id: 'places-dots',
+        type: 'circle',
+        source: 'v',
+        'source-layer': 'places',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.5, 12, 4.5],
+          'circle-color': '#254a36',
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 1.2,
+        },
+      }
+    );
+  } else {
+    layers.push(
+      { id: 'landcover', type: 'fill', source: 'v', 'source-layer': 'landcover', paint: { 'fill-color': '#c7dec2', 'fill-opacity': 0.7 } },
+      { id: 'landuse', type: 'fill', source: 'v', 'source-layer': 'landuse', paint: { 'fill-color': '#e2ddd0', 'fill-opacity': 0.65 } },
+      { id: 'water', type: 'fill', source: 'v', 'source-layer': 'water', paint: { 'fill-color': '#8fc0dc' } },
+      { id: 'roads', type: 'line', source: 'v', 'source-layer': 'transportation', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 0.8, 15, 4] } },
+      { id: 'building-fill', type: 'fill', source: 'v', 'source-layer': 'building', paint: { 'fill-color': '#d79a72', 'fill-opacity': 0.88 } },
+      { id: 'building-line', type: 'line', source: 'v', 'source-layer': 'building', paint: { 'line-color': '#8f5534', 'line-width': 0.8 } },
+      { id: 'poi', type: 'circle', source: 'v', 'source-layer': 'poi', minzoom: 13, paint: { 'circle-radius': 3, 'circle-color': '#8c4cc7', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 } },
+      { id: 'place', type: 'circle', source: 'v', 'source-layer': 'place', paint: { 'circle-radius': 3.5, 'circle-color': '#254a36', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 } }
+    );
+  }
+
+  return {
+    version: 8,
+    sources: {
+      v: {
+        type: 'vector',
+        tiles: [tileUrl],
+        minzoom: 0,
+        maxzoom: maxZoom,
+      },
+    },
+    layers,
+  };
+}
+
+function buildOrigTileUrl(filePath) {
+  return `${location.origin}/tiles/original/{z}/{x}/{y}.pbf?file=${encodeURIComponent(filePath)}`;
+}
+
+function buildOptTileUrl(filePath, cfg) {
+  const payload = {
+    max_zoom: cfg.max_zoom,
+    buildings_min_zoom: cfg.buildings_min_zoom,
+    min_building_bbox_px: cfg.min_building_bbox_px,
+    target_extent: cfg.target_extent,
+    simplify_tolerance_px: cfg.simplify_tolerance_px,
+    languages: cfg.languages,
+    keep_all_languages: cfg.keep_all_languages,
+    strip_3d_tags: cfg.strip_3d_tags,
+    strip_extra_tags: cfg.strip_extra_tags,
+    strip_feature_ids: cfg.strip_feature_ids,
+    drop_housenumbers: cfg.drop_housenumbers,
+    drop_urban_pois: cfg.drop_urban_pois,
+  };
+  return `${location.origin}/tiles/optimized/{z}/{x}/{y}.pbf?file=${encodeURIComponent(filePath)}&cfg=${encodeURIComponent(JSON.stringify(payload))}&v=${++state.optVersion}`;
+}
+
+function updateSplitClip() {
+  if (state.sideBySide) {
+    $('mapOptimized').style.clipPath = 'none';
+    return;
+  }
+  $('mapOptimized').style.clipPath = `inset(0 0 0 ${state.splitPct}%)`;
+  $('splitDivider').style.left = `${state.splitPct}%`;
+}
+
+function updateHud() {
+  if (!state.mapOrig || !state.realFile) return;
+  const z = state.mapOrig.getZoom();
+  const c = state.mapOrig.getCenter();
+  const cfg = getConfig();
+  const overzoom = z > cfg.max_zoom ? ` · sur-zoom depuis z${cfg.max_zoom}` : '';
+  $('mapHud').textContent = `Zoom ${z.toFixed(1)} · ${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}${overzoom}`;
+  $('optMapLabel').textContent = `OPTIMISÉ (max z${cfg.max_zoom}, ext ${cfg.target_extent}${cfg.simplify_tolerance_px > 0 ? ', simp ' + cfg.simplify_tolerance_px + 'px' : ''})`;
+}
+
+function initOrReloadMaps() {
+  if (!state.realFile || typeof maplibregl === 'undefined') {
+    $('mapEmpty').style.display = '';
+    return;
+  }
+  $('mapEmpty').style.display = 'none';
+  const cfg = getConfig();
+  const origStyle = buildVectorStyle(buildOrigTileUrl(state.realFile.file_path), state.realFile.schema, state.realFile.max_zoom);
+  const optStyle = buildVectorStyle(buildOptTileUrl(state.realFile.file_path, cfg), state.realFile.schema, Math.min(state.realFile.max_zoom, cfg.max_zoom));
+
+  const startCenter = [2.3522, 48.8566]; // Paris par défaut pour tester immédiatement les bâtiments
+  const startZoom = 14.2;
+
+  if (!state.mapOrig) {
+    state.mapOrig = new maplibregl.Map({
+      container: 'mapOriginal',
+      style: origStyle,
+      center: startCenter,
+      zoom: startZoom,
+      minZoom: 4,
+      maxZoom: 18,
+      attributionControl: false,
+    });
+    state.mapOpt = new maplibregl.Map({
+      container: 'mapOptimized',
+      style: optStyle,
+      center: startCenter,
+      zoom: startZoom,
+      minZoom: 4,
+      maxZoom: 18,
+      attributionControl: false,
+    });
+    state.mapOrig.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+
+    const syncFrom = (src, dst) => {
+      if (state.syncing) return;
+      state.syncing = true;
+      dst.jumpTo({
+        center: src.getCenter(),
+        zoom: src.getZoom(),
+        bearing: src.getBearing(),
+        pitch: src.getPitch(),
+      });
+      updateHud();
+      state.syncing = false;
+    };
+    state.mapOrig.on('move', () => syncFrom(state.mapOrig, state.mapOpt));
+    state.mapOpt.on('move', () => syncFrom(state.mapOpt, state.mapOrig));
+    state.mapOrig.on('load', updateHud);
+    updateSplitClip();
+  } else {
+    state.mapOrig.setStyle(origStyle);
+    state.mapOpt.setStyle(optStyle);
+    updateHud();
+  }
+}
+
+function refreshOptimizedMapOnly() {
+  if (!state.realFile || !state.mapOpt) return;
+  clearTimeout(state.mapRefreshTimer);
+  state.mapRefreshTimer = setTimeout(() => {
+    const cfg = getConfig();
+    const optStyle = buildVectorStyle(
+      buildOptTileUrl(state.realFile.file_path, cfg),
+      state.realFile.schema,
+      Math.min(state.realFile.max_zoom, cfg.max_zoom)
+    );
+    state.mapOpt.setStyle(optStyle);
+    updateHud();
+  }, 160);
+}
+
+/* -------------------------------------------------------------------------
+ * Preview taille & graphiques
+ * ------------------------------------------------------------------------- */
+function renderPreview(d) {
+  $('kpiOrig').textContent = fmtSize(d.original_mb);
+  $('kpiFinal').textContent = fmtSize(d.estimated_mb);
+  $('kpiSaved').textContent = '-' + d.saved_pct.toFixed(1).replace('.', ',') + ' %';
+  if (d.offline_20km_mb !== undefined) {
+    $('kpiOfflineBox').style.display = '';
+    $('kpiOffline').textContent = fmtSize(d.offline_20km_mb);
+  } else {
+    $('kpiOfflineBox').style.display = 'none';
+  }
+
+  const badge = $('visualBadge');
+  badge.className = 'badge ' + (d.visual_level || 'lossless');
+  const icons = { lossless: '✅', near_invisible: '👁️', moderate: '⚖️', visible: '🌲' };
+  badge.textContent = (icons[d.visual_level] || 'ℹ️') + ' ' + d.visual_note;
+
+  const pctRemain = d.original_mb > 0 ? Math.min(100, (d.estimated_mb / d.original_mb) * 100) : 0;
+  $('barOrigText').textContent = fmtSize(d.original_mb);
+  $('barFinalText').textContent = `${fmtSize(d.estimated_mb)} (${pctRemain.toFixed(1).replace('.', ',')} % de l'original — économie ${fmtSize(d.saved_mb)})`;
+  $('barFinalFill').style.width = pctRemain.toFixed(1) + '%';
+
+  const stacked = $('stackedBar');
+  const legend = $('legend');
+  stacked.replaceChildren();
+  legend.replaceChildren();
+  const total = d.breakdown.reduce((acc, item) => acc + item.mb, 0) || 1;
+  d.breakdown.forEach((item, idx) => {
+    const color = COLORS[item.id] || PALETTE[idx % PALETTE.length];
+    const pct = (item.mb / total) * 100;
+    if (pct > 0.2) {
+      const seg = document.createElement('div');
+      seg.style.width = pct.toFixed(2) + '%';
+      seg.style.background = color;
+      seg.title = `${item.label} : ${fmtSize(item.mb)} (${pct.toFixed(1)} %)`;
+      stacked.append(seg);
+    }
+    const li = document.createElement('div');
+    li.className = 'legend-item';
+    const left = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = color;
+    left.append(dot, document.createTextNode(item.label));
+    const right = document.createElement('strong');
+    right.textContent = fmtSize(item.mb);
+    li.append(left, right);
+    legend.append(li);
+  });
+
+  if (d.mode === 'real_file') {
+    $('modeBadge').textContent = `Fichier réel (${d.sampled_tiles} tuiles mesurées)`;
+  } else {
+    $('modeBadge').textContent = 'Simulateur calibré';
+  }
+}
+
+function onConfigChange(refreshMap = true) {
+  updateSliderLabels();
+  clearTimeout(state.previewTimer);
+  state.previewTimer = setTimeout(async () => {
+    if (state.previewAbort) state.previewAbort.abort();
+    state.previewAbort = new AbortController();
+    if (state.realFile) $('modeBadge').textContent = 'Mesure sur tuiles réelles…';
+    try {
+      const res = await fetch('/api/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getConfig()),
+        signal: state.previewAbort.signal,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('Erreur HTTP ' + res.status));
+      renderPreview(data);
+    } catch (e) {
+      if (e.name !== 'AbortError') $('fileError').textContent = e.message;
+    }
+  }, state.realFile ? 220 : 25);
+  if (refreshMap) refreshOptimizedMapOnly();
+}
+
+async function inspectPath(path) {
+  $('fileError').textContent = '';
+  if (!path.trim()) return;
+  $('fileInfo').textContent = 'Analyse du fichier .pmtiles en cours (premier chargement ~1 s)…';
+  try {
+    const info = await api('/api/inspect', { file_path: path.trim() });
+    state.realFile = info;
+    $('inputPath').value = info.file_path;
+    $('clearFile').style.display = '';
+    $('simRegionField').style.display = 'none';
+    $('runOptimize').disabled = false;
+    $('realFilePanel').style.display = '';
+    $('sMaxZoom').max = String(Math.max(14, info.max_zoom));
+    if (Number($('sMaxZoom').value) > info.max_zoom) {
+      $('sMaxZoom').value = String(info.max_zoom);
+    }
+    $('fileInfo').textContent = `Chargé : ${info.file_name} (${fmtSize(info.file_size_mb)}, z${info.min_zoom}–z${info.max_zoom}, schéma ${info.schema}).`;
+    $('realMeta').textContent = `${info.metadata_name} · schéma ${info.schema} · ${info.addressed_tiles.toLocaleString('fr-FR')} tuiles adressées (${info.unique_tiles.toLocaleString('fr-FR')} uniques).`;
+    const tbody = $('zoomRows');
+    tbody.replaceChildren(...info.by_zoom.map((row) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>z${row.zoom}</td><td>${row.tiles.toLocaleString('fr-FR')}</td><td>${fmtSize(row.mb)}</td>`;
+      return tr;
+    }));
+    $('outputPath').value = info.file_path.replace(/\.pmtiles$/i, '-optimise.pmtiles');
+    updateSliderLabels();
+    initOrReloadMaps();
+    onConfigChange(false);
+  } catch (e) {
+    $('fileError').textContent = e.message;
+    $('fileInfo').textContent = 'Échec de lecture du fichier.';
+  }
+}
+
+function applyPreset(name) {
+  if (name === 'raw') {
+    $('sMaxZoom').value = '14';
+    $('sBldgZoom').value = '11';
+    $('sMinBldg').value = '0';
+    $('sExtent').value = '3';
+    $('sSimplify').value = '0';
+    $('languages').value = 'fr, en';
+    $('keepAllLanguages').checked = true;
+    $('strip3d').checked = false;
+    $('stripExtra').checked = false;
+    $('stripIds').checked = false;
+    $('dropHouse').checked = false;
+    $('dropPois').checked = false;
+    $('sGzip').value = '6';
+    setComp('gzip');
+  } else if (name === 'lossless') {
+    $('sMaxZoom').value = '14';
+    $('sBldgZoom').value = '13';
+    $('sMinBldg').value = '0';
+    $('sExtent').value = '2';
+    $('sSimplify').value = '0';
+    $('languages').value = 'fr, en';
+    $('keepAllLanguages').checked = false;
+    $('strip3d').checked = true;
+    $('stripExtra').checked = true;
+    $('stripIds').checked = true;
+    $('dropHouse').checked = true;
+    $('dropPois').checked = false;
+    $('sGzip').value = '9';
+    setComp('gzip');
+  } else if (name === 'balanced') {
+    $('sMaxZoom').value = '13';
+    $('sBldgZoom').value = '13';
+    $('sMinBldg').value = '10';
+    $('sExtent').value = '2';
+    $('sSimplify').value = '0.5';
+    $('languages').value = 'fr, en';
+    $('keepAllLanguages').checked = false;
+    $('strip3d').checked = true;
+    $('stripExtra').checked = true;
+    $('stripIds').checked = true;
+    $('dropHouse').checked = true;
+    $('dropPois').checked = false;
+    $('sGzip').value = '9';
+    setComp('gzip');
+  } else if (name === 'nature') {
+    $('sMaxZoom').value = '13';
+    $('sBldgZoom').value = '16';
+    $('sMinBldg').value = '0';
+    $('sExtent').value = '2';
+    $('sSimplify').value = '1';
+    $('languages').value = 'fr, en';
+    $('keepAllLanguages').checked = false;
+    $('strip3d').checked = true;
+    $('stripExtra').checked = true;
+    $('stripIds').checked = true;
+    $('dropHouse').checked = true;
+    $('dropPois').checked = true;
+    $('sGzip').value = '9';
+    setComp('gzip');
+  }
+  onConfigChange(true);
+}
+
+async function startOptimize() {
+  if (!state.realFile) return;
+  const outPath = $('outputPath').value.trim();
+  if (!outPath) {
+    $('jobError').textContent = 'Choisis un chemin de fichier de sortie.';
+    return;
+  }
+  $('jobError').textContent = '';
+  $('jobDone').textContent = '';
+  $('runOptimize').disabled = true;
+  $('progressWrap').classList.add('visible');
+  $('progressFill').style.width = '0%';
+  $('progressPct').textContent = '0 %';
+  $('progressLabel').textContent = 'Démarrage du ré-encodage…';
+
+  try {
+    const { job_id } = await api('/api/optimize', {
+      ...getConfig(),
+      input_path: state.realFile.file_path,
+      output_path: outPath,
+    });
+    const poll = setInterval(async () => {
+      try {
+        const j = await api('/api/job/' + job_id);
+        const pct = j.total > 0 ? Math.round((j.done / j.total) * 100) : 0;
+        $('progressFill').style.width = pct + '%';
+        $('progressPct').textContent = pct + ' %';
+        $('progressLabel').textContent = `Tuiles traitées : ${j.done.toLocaleString('fr-FR')} / ${j.total.toLocaleString('fr-FR')} (${fmtSize((j.written_bytes || 0) / 1048576)} écrits)`;
+        if (j.status === 'done') {
+          clearInterval(poll);
+          $('runOptimize').disabled = false;
+          $('progressFill').style.width = '100%';
+          $('progressPct').textContent = '100 %';
+          const r = j.result;
+          $('jobDone').textContent = `Terminé ! ${fmtSize(r.input_mb)} → ${fmtSize(r.output_mb)} (-${r.saved_pct} %, économie ${fmtSize(r.saved_mb)}) enregistré dans ${r.output_path}`;
+        } else if (j.status === 'error') {
+          clearInterval(poll);
+          $('runOptimize').disabled = false;
+          $('jobError').textContent = j.error || 'Erreur pendant le ré-encodage.';
+        }
+      } catch (err) {
+        clearInterval(poll);
+        $('runOptimize').disabled = false;
+        $('jobError').textContent = err.message;
+      }
+    }, 450);
+  } catch (e) {
+    $('runOptimize').disabled = false;
+    $('jobError').textContent = e.message;
+  }
+}
+
+/* Drag du rideau Avant/Après */
+function setupSplitDrag() {
+  const divider = $('splitDivider');
+  const stage = $('mapStage');
+  let dragging = false;
+
+  const moveTo = (clientX) => {
+    const rect = stage.getBoundingClientRect();
+    const pct = Math.max(2, Math.min(98, ((clientX - rect.left) / rect.width) * 100));
+    state.splitPct = pct;
+    updateSplitClip();
+  };
+
+  divider.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    divider.setPointerCapture(e.pointerId);
+    moveTo(e.clientX);
+    e.preventDefault();
+  });
+  divider.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    moveTo(e.clientX);
+  });
+  divider.addEventListener('pointerup', () => { dragging = false; });
+  divider.addEventListener('pointercancel', () => { dragging = false; });
+}
+
+async function init() {
+  setupSplitDrag();
+  updateSliderLabels();
+
+  const boot = await api('/api/bootstrap');
+  state.caps = boot.capabilities;
+  const sel = $('region');
+  boot.regions.forEach((r) => {
+    const opt = document.createElement('option');
+    opt.value = r.id;
+    opt.textContent = `${r.label} (~${fmtSize(r.base_mb)})`;
+    sel.append(opt);
+  });
+  if (!state.caps.brotli) $('btnBrotli').title = 'Simulation possible ; pip install brotli requis pour ré-encodage réel';
+  if (!state.caps.zstd) $('btnZstd').title = 'Simulation possible ; pip install zstandard requis pour ré-encodage réel';
+
+  // Fichiers .pmtiles locaux détectés automatiquement (ex. france.pmtiles)
+  if (boot.local_files && boot.local_files.length > 0) {
+    $('localFilesWrap').style.display = '';
+    const lsel = $('localFileSelect');
+    boot.local_files.forEach((f) => {
+      const opt = document.createElement('option');
+      opt.value = f.path;
+      opt.textContent = `${f.name} (${fmtSize(f.size_mb)})`;
+      lsel.append(opt);
+    });
+    $('loadLocalBtn').onclick = () => inspectPath(lsel.value);
+    lsel.onchange = () => inspectPath(lsel.value);
+  }
+
+  document.querySelectorAll('.seg[data-seg="compression"] button').forEach((btn) => {
+    btn.onclick = () => {
+      setComp(btn.dataset.val);
+      onConfigChange(false);
+    };
+  });
+  document.querySelectorAll('.presets button').forEach((btn) => {
+    btn.onclick = () => applyPreset(btn.dataset.preset);
+  });
+  document.querySelectorAll('[data-fly]').forEach((btn) => {
+    btn.onclick = () => {
+      if (!state.mapOrig) return;
+      const [lng, lat, zoom] = btn.dataset.fly.split(',').map(Number);
+      state.mapOrig.flyTo({ center: [lng, lat], zoom, speed: 1.8 });
+    };
+  });
+
+  $('modeSplitBtn').onclick = () => {
+    state.sideBySide = false;
+    $('mapStage').classList.remove('side-by-side');
+    $('modeSplitBtn').classList.add('active');
+    $('modeSplitBtn').classList.remove('ghost');
+    $('modeSideBtn').classList.remove('active');
+    $('modeSideBtn').classList.add('ghost');
+    updateSplitClip();
+    if (state.mapOrig) { state.mapOrig.resize(); state.mapOpt.resize(); }
+  };
+  $('modeSideBtn').onclick = () => {
+    state.sideBySide = true;
+    $('mapStage').classList.add('side-by-side');
+    $('modeSideBtn').classList.add('active');
+    $('modeSideBtn').classList.remove('ghost');
+    $('modeSplitBtn').classList.remove('active');
+    $('modeSplitBtn').classList.add('ghost');
+    updateSplitClip();
+    if (state.mapOrig) { state.mapOrig.resize(); state.mapOpt.resize(); }
+  };
+
+  // Sliders visuels (recalcul taille + rafraîchissement carte live)
+  ['sMaxZoom', 'sBldgZoom', 'sMinBldg', 'sExtent', 'sSimplify'].forEach((id) => {
+    $(id).addEventListener('input', () => onConfigChange(true));
+  });
+  // Slider gzip : n'affecte pas le rendu visuel de la carte, uniquement la taille
+  $('sGzip').addEventListener('input', () => onConfigChange(false));
+
+  ['region', 'languages', 'keepAllLanguages', 'strip3d', 'stripExtra', 'stripIds', 'dropHouse', 'dropPois'].forEach((id) => {
+    $(id).addEventListener('change', () => onConfigChange(id === 'dropPois' || id === 'dropHouse'));
+    $(id).addEventListener('input', () => onConfigChange(false));
+  });
+
+  $('inputPath').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') inspectPath($('inputPath').value);
+  });
+  $('browseInput').onclick = async () => {
+    try {
+      const r = await api('/api/browse-open', {});
+      if (r.path) await inspectPath(r.path);
+    } catch (e) {
+      $('fileError').textContent = e.message;
+    }
+  };
+  $('browseOutput').onclick = async () => {
+    try {
+      const r = await api('/api/browse-save', { initial: $('outputPath').value });
+      if (r.path) $('outputPath').value = r.path;
+    } catch (e) {
+      $('jobError').textContent = e.message;
+    }
+  };
+  $('clearFile').onclick = () => {
+    state.realFile = null;
+    $('inputPath').value = '';
+    $('clearFile').style.display = 'none';
+    $('simRegionField').style.display = '';
+    $('realFilePanel').style.display = 'none';
+    $('runOptimize').disabled = true;
+    $('mapEmpty').style.display = '';
+    $('fileInfo').textContent = 'Retour au mode simulateur calibré.';
+    onConfigChange(false);
+  };
+  $('runOptimize').onclick = startOptimize;
+
+  // Auto-charge france.pmtiles s'il est présent dans tools/pmtiles_optimizer/data/
+  if (boot.local_files && boot.local_files.length > 0) {
+    const preferred = boot.local_files.find((f) => f.name.toLowerCase() === 'france.pmtiles') || boot.local_files[0];
+    $('localFileSelect').value = preferred.path;
+    await inspectPath(preferred.path);
+  } else {
+    onConfigChange(false);
+  }
+}
+
+init();
+</script>
+</body>
+</html>

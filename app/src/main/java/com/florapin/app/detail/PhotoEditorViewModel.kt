@@ -53,7 +53,9 @@ internal class PhotoEditorViewModel(private val editor: GalleryPhotoEnhancement)
     }
 
     fun open(photo: EditablePhoto) {
-        if (target == null) target = photo
+        if (target != null) return
+        target = photo
+        select(FENetModel.NANO)
     }
 
     fun dismiss() {

@@ -165,9 +165,6 @@ class GalleryPhotoEnhancementTest {
     @Test
     fun nanoPreservesDimensionsAndCanBeDeclined() = checkEnhancement(FENetModel.NANO)
 
-    @Test
-    fun largePreservesDimensionsAndCanBeDeclined() = checkEnhancement(FENetModel.LARGE)
-
     private fun checkEnhancement(model: FENetModel) = runBlocking {
         val original = samplePhoto("tiles.jpg", 241, 243)
         val initial = original.readBytes()

@@ -12,19 +12,14 @@
     <string name="camera_capture_failed">La photo n’a pas pu être prise.</string>
 
     <string name="photo_enhance">Améliorer la photo</string>
-    <string name="photo_nano">FENet Nano V8.3</string>
-    <string name="photo_nano_info">Rapide · Pour réduire le grain et le flou léger</string>
-    <string name="photo_large">FENet Large V8.1</string>
-    <string name="photo_large_info">Plus lent · À essayer si la photo a bougé</string>
+    <string name="photo_nano">FENet Nano V9.1</string>
     <string name="photo_rendering">Amélioration · %1$d %%</string>
-    <string name="photo_change_mode">Changer de mode</string>
     <string name="photo_style_restore">Restauration seule</string>
     <string name="photo_style_natural">Naturel</string>
     <string name="photo_style_vivid">Sublimé</string>
     <string name="photo_intensity">Intensité</string>
     <string name="photo_intensity_value">%1$d %%</string>
     <string name="photo_style_updating">Mise à jour du rendu…</string>
-    <string name="photo_mode_info">Les deux modes fonctionnent hors ligne sur les photos de ton téléphone. Sur les grandes photos, tu peux comparer le centre pendant le traitement.</string>
     <string name="photo_center_preview">Aperçu du centre · Fais glisser le curseur pour comparer pendant le traitement de la photo entière.</string>
     <string name="photo_mode_warning">L’IA peut modifier des détails de la fleur. Compare les images avant de remplacer l’originale.</string>
     <string name="photo_zoom_hint">Pince pour zoomer et déplace le curseur pour comparer.</string>
@@ -36,6 +31,11 @@
     <string name="photo_enhance_apply">Appliquer</string>
     <string name="photo_enhance_saving">Enregistrement…</string>
     <string name="photo_enhance_failed">Cette photo n’a pas pu être améliorée.</string>
+
+    <!-- Fonctionnalités expérimentales (Configuration). -->
+    <string name="experimental_features_title">Fonctionnalités expérimentales</string>
+    <string name="experimental_photo_enhance_label">Amélioration d’image (FENet Nano V9.1)</string>
+    <string name="experimental_photo_enhance_description">Active le modèle local d’amélioration photo hors ligne dans la visionneuse d’une fleur. Désactivé par défaut tant que la fonctionnalité est en phase expérimentale.</string>
 
     <!-- Confirmation de suppression d'une fleur (détail). -->
     <string name="delete_flower_title">Supprimer cette fleur ?</string>

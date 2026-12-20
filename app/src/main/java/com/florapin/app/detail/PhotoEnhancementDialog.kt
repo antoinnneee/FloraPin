@@ -32,7 +32,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.collectAsState
@@ -68,41 +67,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.florapin.app.R
-import com.florapin.app.capture.FENetModel
 import com.florapin.app.capture.FENetPreview
 import com.florapin.app.capture.PhotoStyle
 import kotlin.math.roundToInt
 
-private enum class Mode(val label: Int, val description: Int, val model: FENetModel) {
-    NANO(R.string.photo_nano, R.string.photo_nano_info, FENetModel.NANO),
-    LARGE(R.string.photo_large, R.string.photo_large_info, FENetModel.LARGE),
-}
-
-@Composable
-private fun ModePicker(modifier: Modifier, choose: (Mode) -> Unit) {
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(stringResource(R.string.photo_mode_info))
-        Mode.entries.forEach { mode ->
-            OutlinedButton(onClick = { choose(mode) }, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(mode.label), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(mode.description),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-        Text(stringResource(R.string.photo_mode_warning), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 @Composable
 internal fun PhotoEnhancementDialog(editor: PhotoEditorViewModel) {
-    val session = editor.session
-    val saving = session?.saving == true
-    val mode = Mode.entries.find { it.model == session?.model }
+    val session = editor.session ?: return
+    val saving = session.saving
     Dialog(
         onDismissRequest = editor::dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -117,15 +89,10 @@ internal fun PhotoEnhancementDialog(editor: PhotoEditorViewModel) {
             val header: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(mode?.label ?: R.string.photo_enhance),
+                        stringResource(R.string.photo_nano),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    if (mode != null) {
-                        TextButton(onClick = editor::reset, enabled = !saving) {
-                            Text(stringResource(R.string.photo_change_mode))
-                        }
-                    }
                 }
             }
             val actions: @Composable () -> Unit = {
@@ -135,7 +102,7 @@ internal fun PhotoEnhancementDialog(editor: PhotoEditorViewModel) {
                     ) {
                         Text(stringResource(R.string.photo_enhance_discard), textAlign = TextAlign.Center)
                     }
-                    if (session?.comparison != null && !session.failed) {
+                    if (session.comparison != null && !session.failed) {
                         val settings by session.settings.collectAsState()
                         Button(
                             onClick = session::apply,
@@ -148,7 +115,7 @@ internal fun PhotoEnhancementDialog(editor: PhotoEditorViewModel) {
                     }
                 }
             }
-            if (session != null && landscape) {
+            if (landscape) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     EditorPreview(session, Modifier.weight(1f).fillMaxHeight())
                     Column(Modifier.width(panelWidth).verticalScroll(rememberScrollState())) {
@@ -161,13 +128,9 @@ internal fun PhotoEnhancementDialog(editor: PhotoEditorViewModel) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     header()
                     val area = Modifier.weight(1f).fillMaxWidth()
-                    if (session == null) {
-                        ModePicker(area) { editor.select(it.model) }
-                    } else {
-                        EditorPreview(session, area)
-                        Column(Modifier.heightIn(max = panelHeight).verticalScroll(rememberScrollState())) {
-                            RenderControls(session)
-                        }
+                    EditorPreview(session, area)
+                    Column(Modifier.heightIn(max = panelHeight).verticalScroll(rememberScrollState())) {
+                        RenderControls(session)
                     }
                     actions()
                 }
@@ -225,6 +188,11 @@ private fun RenderControls(session: PhotoEditorViewModel.Session) {
         ),
         style = MaterialTheme.typography.bodySmall,
     )
+    Text(
+        stringResource(R.string.photo_mode_warning),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -245,7 +213,10 @@ private fun EditorPreview(session: PhotoEditorViewModel.Session, modifier: Modif
         }
         center != null -> CenterComparison(center, percent ?: 0, modifier, session.previewPosition)
         else -> Box(modifier, contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (percent == null || percent == 100) {
                     CircularProgressIndicator()
                     Text(stringResource(R.string.photo_enhance_processing))
@@ -253,6 +224,13 @@ private fun EditorPreview(session: PhotoEditorViewModel.Session, modifier: Modif
                     CircularProgressIndicator(progress = { percent / 100f })
                     Text(stringResource(R.string.photo_rendering, percent))
                 }
+                Text(
+                    stringResource(R.string.photo_mode_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
     }

@@ -82,11 +82,11 @@ class PhotoEditorRotationTest {
             bitmap.recycle()
             val id = runBlocking { db.flowerDao().insert(FlowerEntity(imagePath = file.path, createdAt = 1L)) }
             attach(false)
-            compose.runOnIdle { editor.open(EditablePhoto(id)) }
             val initial = editor
             runBlocking {
                 SessionManager.storageLock.withLock {
-                    compose.onNodeWithText("FENet Nano V8.3").performClick()
+                    compose.runOnIdle { editor.open(EditablePhoto(id)) }
+                    compose.onNodeWithText("FENet Nano V9.1").assertIsDisplayed()
                     val session = checkNotNull(editor.session)
                     rotate(true)
                     assertSame(initial, editor)

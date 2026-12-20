@@ -36,10 +36,7 @@ class FENetTest {
             )
             val expected = mapOf(
                 FENetModel.NANO to listOf(
-                    0x5a7884, 0x65767a, 0x5d7a7b, 0x606d7f, 0x647488, 0x6b6c82, 0x6a7483, 0x66707e, 0x5d7683,
-                ),
-                FENetModel.LARGE to listOf(
-                    0x5a7884, 0x657779, 0x5c7d79, 0x5f6c7e, 0x657589, 0x6d6a82, 0x6b7484, 0x676f7c, 0x5b7784,
+                    0x5a7884, 0x667878, 0x5b7e78, 0x5f6b7e, 0x66758a, 0x6e6a82, 0x6c7584, 0x676f7d, 0x5b7784,
                 ),
             )
             for ((model, colors) in expected) {
@@ -132,6 +129,29 @@ class FENetTest {
                 p.original.recycle()
                 p.improved.recycle()
             }
+        }
+    }
+
+    @Test
+    fun earlyExitPreservesSharpImageAndCompletes() {
+        // Sur une tuile où mean(alpha_core) < 0,02 (ici noire uniforme, alpha = 0,000),
+        // le graphe ONNX If emprunte la branche Identity sans altérer les pixels.
+        val source = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLACK)
+        }
+        try {
+            val result = FENet.restore(context, FENetModel.NANO, source) {}
+            try {
+                assertEquals(240, result.width)
+                assertEquals(240, result.height)
+                for ((x, y) in listOf(0 to 0, 119 to 119, 120 to 120, 239 to 239)) {
+                    assertEquals(Color.BLACK, result.getPixel(x, y))
+                }
+            } finally {
+                result.recycle()
+            }
+        } finally {
+            source.recycle()
         }
     }
 

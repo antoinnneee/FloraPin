@@ -19,8 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal enum class FENetModel(val asset: String) {
-    NANO("models/fenet/nano-v8.3.onnx"),
-    LARGE("models/fenet/large-v8.1.onnx"),
+    NANO("models/fenet/nano-v9.1.onnx"),
 }
 
 // Seuls les téléchargements de l'ancien éditeur et leurs fichiers temporaires sont concernés.
@@ -39,7 +38,7 @@ internal fun removeLegacyPhotoModels(noBackupDir: File) {
 internal data class FENetPreview(val original: Bitmap, val improved: Bitmap)
 
 internal object FENet {
-    private const val MARGIN = 24
+    private const val MARGIN = 32
     private val lock = Mutex()
 
     suspend fun <T> withRestoration(

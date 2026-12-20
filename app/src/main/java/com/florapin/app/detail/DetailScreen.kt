@@ -81,6 +81,7 @@ import com.florapin.app.BuildConfig
 import com.florapin.app.R
 import com.florapin.app.albums.AddToAlbumSheet
 import com.florapin.app.capture.CameraScreen
+import com.florapin.app.capture.ExperimentalFeaturesPreferences
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.PhotoEntity
 import com.florapin.app.data.imageModel
@@ -474,6 +475,9 @@ private fun DetailContent(
         listOf(flower.imageModel()) + photos.map { it.imageModel() }
     }
     val app = LocalContext.current.applicationContext
+    val experimentalPrefs = remember(app) { ExperimentalFeaturesPreferences(app) }
+    val photoEnhancementEnabled by experimentalPrefs.photoEnhancementFlow()
+        .collectAsStateWithLifecycle(initialValue = experimentalPrefs.isPhotoEnhancementEnabled())
     val photoEditor = viewModel<PhotoEditorViewModel>(key = "enhance-${flower.id}") {
         PhotoEditorViewModel(GalleryPhotoEnhancement(app))
     }
@@ -583,7 +587,7 @@ private fun DetailContent(
             models = viewerModels,
             startIndex = start,
             onDismiss = { photoEditor.viewerStart = null },
-            onEnhancePhoto = if (flower.sharedAlbumCopy) null else { index ->
+            onEnhancePhoto = if (flower.sharedAlbumCopy || !photoEnhancementEnabled) null else { index ->
                 val target = if (index == 0) EditablePhoto(flower.id)
                 else photos.getOrNull(index - 1)?.let { EditablePhoto(flower.id, it.id) }
                 if (target != null) {

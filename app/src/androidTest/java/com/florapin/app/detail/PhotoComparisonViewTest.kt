@@ -48,8 +48,9 @@ class PhotoComparisonViewTest {
                 PhotoEnhancementDialog(editor)
             }
         }
-        compose.onNodeWithText("FENet Nano V8.3").assertIsDisplayed()
-        compose.onNodeWithText("FENet Large V8.1").assertIsDisplayed()
+        compose.onNodeWithText("FENet Nano V9.1").assertIsDisplayed()
+        compose.onNodeWithText("FENet Large V8.1").assertDoesNotExist()
+        compose.onNodeWithText("Changer de mode").assertDoesNotExist()
         compose.onNodeWithText("Agrandir la photo").assertDoesNotExist()
         compose.onNodeWithText("Garder l’originale").performClick()
         compose.runOnIdle { assertTrue(editor.target == null) }

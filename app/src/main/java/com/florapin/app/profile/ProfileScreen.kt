@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,6 +87,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.florapin.app.BuildConfig
 import com.florapin.app.R
+import com.florapin.app.capture.ExperimentalFeaturesPreferences
 import com.florapin.app.feed.SocialOverview
 import com.florapin.app.share.SharingDefaultsForm
 import com.florapin.app.sync.PrefsLastSyncStore
@@ -632,6 +635,8 @@ private fun ConfigurationTab(
 
         DefaultSharingSection()
 
+        ExperimentalFeaturesSection()
+
         LocalBackupSection(
             running = state.backupRunning,
             message = state.backupMessage,
@@ -834,6 +839,55 @@ private fun DefaultSharingSection() {
                 style = MaterialTheme.typography.titleSmall,
             )
             SharingDefaultsForm()
+        }
+    }
+}
+
+/**
+ * Réglages locaux des fonctionnalités expérimentales (par appareil).
+ */
+@Composable
+internal fun ExperimentalFeaturesSection() {
+    val context = LocalContext.current
+    val prefs = remember(context) { ExperimentalFeaturesPreferences(context) }
+    val enabled by prefs.photoEnhancementFlow()
+        .collectAsStateWithLifecycle(initialValue = prefs.isPhotoEnhancementEnabled())
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.experimental_features_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = enabled,
+                        role = Role.Checkbox,
+                        onValueChange = { prefs.setPhotoEnhancementEnabled(it) },
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = enabled,
+                    onCheckedChange = null,
+                )
+                Text(
+                    text = stringResource(R.string.experimental_photo_enhance_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Text(
+                text = stringResource(R.string.experimental_photo_enhance_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

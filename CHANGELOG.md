@@ -17,6 +17,17 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.32.0] — 2026-12-20
+
+### Ajouté
+- **Fonctionnalités expérimentales (`Profil › Configuration`).** Ajout de `ExperimentalFeaturesPreferences` (`florapin_experimental`) et d’une section dédiée avec case à cocher **désactivée par défaut** pour activer l’amélioration d’image locale hors ligne (`FENet Nano V9.1`) dans la visionneuse d’une fleur (`DetailScreen`). Test instrumenté ajouté (`ExperimentalFeaturesTest`, modes clair et sombre).
+
+### Modifié
+- **Intégration de FENet Nano V9.1 (`long`) avec court-circuit Early-Exit (Android).** Remplacement de `nano-v8.3.onnx` par `app/src/main/assets/models/fenet/nano-v9.1.onnx` (`1 702 855` octets, SHA-256 `f786b8f8e216b9786e3741f2257c7401a53eb6cba37b5691b7e0b7249d933b09`, issu de `FloraPin-Enhance/runs/nano-v9.1-long/mobile-ee.onnx`, 400 000 étapes cumulées en patchs `80×80`). Passage de `MARGIN` de `24` à `32 px` dans `FENet.kt` pour le champ réceptif de l’U-Net 3 échelles `NanoV91`. Court-circuit natif ONNX `If` (`opset 17`) sautant le corps du réseau lorsque `mean(alpha_core) < 0,02` hors bordure de 16 px (~5–6 ms au lieu de ~65 ms sur les tuiles déjà nettes, `0,0000 dB` de perte sur `flowers-ext-v1` test).
+- **Allègement de l’APK.** Suppression de `FENet Large V8.1` (`app/src/main/assets/models/fenet/large-v8.1.onnx`, **−7,65 Mo**) ; l’action « Améliorer la photo » lance directement `FENet Nano V9.1` sans écran intermédiaire de sélection de mode. Libellés et tests mis à jour (`FENetTest`, `GalleryPhotoEnhancementTest`, `PhotoComparisonViewTest`, `PhotoEditorRotationTest`).
+
+_versionName 1.32.0, versionCode 52._
+
 ## [1.31.0] — 2026-12-19
 
 ### Modifié

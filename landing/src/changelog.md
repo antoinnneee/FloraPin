@@ -18,6 +18,15 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 
 ## En préparation
 
+## Version 1.32.0 — 20 décembre 2026
+
+### Nouveau
+- L’amélioration d’image hors ligne est désormais proposée en option expérimentale dans Profil › Configuration › Fonctionnalités expérimentales (désactivée par défaut).
+
+### Amélioré
+- L’amélioration des photos passe à la nouvelle génération (V9.1), plus efficace sur le flou et le grain, et ignore automatiquement les zones déjà nettes pour traiter les photos plus rapidement.
+- Dans « Améliorer la photo », l’amélioration hors ligne démarre directement sans étape de choix de mode, et l’application est plus légère à télécharger.
+
 ## Version 1.31.0 — 19 décembre 2026
 
 ### Amélioré

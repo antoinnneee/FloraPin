@@ -19,6 +19,8 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 ## En préparation
 
 ### Amélioré
+- La prise de photo est désormais beaucoup plus réactive : le déclenchement part dès que vous posez le doigt sur le bouton, l’appareil photo profite du mode de capture instantanée lorsque votre téléphone le prend en charge, la photo s’affiche tout de suite sans attendre le signal GPS (la position continue de se compléter en arrière-plan) et le pré-chargement du GPS démarre dès l’ouverture de l’appareil photo.
+- Les photos sont désormais capturées et compressées en haute qualité jusqu’à 12,6 mégapixels (4 096 pixels de côté), pour une meilleure réactivité et des fichiers plus légers sans perte visible à l’écran.
 - Le visionneur de photo plein écran permet désormais de masquer les contrôles d’un simple appui pour admirer la photo sans distraction, d’afficher les commentaires et les infos dans un panneau en bas tout en gardant la photo visible, de télécharger ou partager une photo directement vers une autre application, et de supprimer une seule photo d’un groupe avec possibilité d’annuler.
 
 ### Réparé

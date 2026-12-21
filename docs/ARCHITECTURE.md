@@ -45,12 +45,13 @@ déploiement). Documents liés :
 
 Organisation par fonctionnalité sous `com.florapin.app` :
 
-- `capture/` — `CameraScreen` (preview + obturateur), `PhotoStorage` (JPEG
+- `capture/` — `CameraScreen` (preview + obturateur CameraX plafonné à
+  12,6 Mpx / 4 096 × 3 072), `PhotoStorage` (JPEG
   temporaire puis WebP privé), `CaptureFlow` (permission → capture → GPS →
   persistance), `ImageCompressionEngine` (décodage JPEG sous-échantillonné,
   redimensionnement avec correction EXIF, WebP et miniature en arrière-plan).
   `ImageQualityPolicy` centralise les profils Standard (3 200 px/Q70) et
-  Premium (4 000 px/Q90). Le flag `PREMIUM_FOR_ALL_V1` active Premium pour
+  Premium (4 096 px/Q90). Le flag `PREMIUM_FOR_ALL_V1` active Premium pour
   tous les comptes.
 - `location/` — `LocationProvider` (`LocationManager` GNSS natif, coroutine), `GeoPoint`.
 - `data/` — `FlowerEntity`, `FlowerDao`, `FloraDatabase` (Room), `FlowerRepository`.

@@ -42,10 +42,10 @@ class ImageCompressionEngineTest {
         val source50 = capture("50mp.jpg", 8192, 6144, ExifInterface.ORIENTATION_ROTATE_90)
 
         val first = compressImageVariants(source16, ImageQualityPolicy.premium, pixelBudget = 32_000_000)
-        assertDimensions(first.full, 4000, 3000)
+        assertDimensions(first.full, 4096, 3072)
         assertDimensions(first.thumbnail, 400, 300)
         val second = compressImageVariants(source50, ImageQualityPolicy.premium, pixelBudget = 32_000_000)
-        assertDimensions(second.full, 3000, 4000)
+        assertDimensions(second.full, 3072, 4096)
         assertDimensions(second.thumbnail, 300, 400)
         assertTrue(source16.exists() && source50.exists())
 

@@ -43,6 +43,15 @@ class FlowerRepository(private val dao: FlowerDao) {
         ),
     )
 
+    /** Complète la position d'une capture dès que le fix GPS arrive en arrière-plan. */
+    suspend fun updateLocation(id: Long, location: GeoPoint) = dao.updateLocation(
+        id = id,
+        latitude = location.latitude,
+        longitude = location.longitude,
+        accuracyMeters = location.accuracyMeters,
+        updatedAt = System.currentTimeMillis(),
+    )
+
     suspend fun updateNotes(flower: FlowerEntity, notes: String) =
         dao.update(
             flower.copy(

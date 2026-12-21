@@ -87,8 +87,8 @@ android {
         // service au premier plan : aucun des changements de comportement
         // majeurs du palier ne s'applique.
         targetSdk = 36
-        versionCode = 54
-        versionName = "1.32.2"
+        versionCode = 55
+        versionName = "1.33.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

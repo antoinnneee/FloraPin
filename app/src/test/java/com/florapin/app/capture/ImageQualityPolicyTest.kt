@@ -31,7 +31,7 @@ class ImageQualityPolicyTest {
             grantPremiumToAll = false,
         )
         assertEquals(ImageQualityPolicy.premium, profile)
-        assertEquals(4_000, profile.maxEdge)
+        assertEquals(4_096, profile.maxEdge)
         assertEquals(90, profile.webpQuality)
     }
 }

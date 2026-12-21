@@ -69,6 +69,13 @@ private class MemFlowerDao : FlowerDao {
     override suspend fun setImagePath(id: Long, path: String) {
         store[id]?.let { store[id] = it.copy(imagePath = path) }
     }
+    override suspend fun updateLocation(
+        id: Long,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    ) = Unit
     override suspend fun softDeleteByServerId(serverId: String, deletedAt: Long) {}
     override suspend fun pendingImageUploads(): List<FlowerEntity> = emptyList()
     override suspend fun setImagePendingUpload(id: Long, pending: Boolean) {}

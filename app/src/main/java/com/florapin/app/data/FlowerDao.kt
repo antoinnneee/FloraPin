@@ -153,6 +153,20 @@ interface FlowerDao {
     @Query("UPDATE flowers SET imagePath = :path WHERE id = :id")
     suspend fun setImagePath(id: Long, path: String)
 
+    /** Complète la position d'une capture enregistrée avant l'obtention du fix GPS. */
+    @Query(
+        "UPDATE flowers SET latitude = :latitude, longitude = :longitude, " +
+            "accuracyMeters = :accuracyMeters, updatedAt = :updatedAt " +
+            "WHERE id = :id AND deletedAt IS NULL AND latitude IS NULL",
+    )
+    suspend fun updateLocation(
+        id: Long,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    )
+
     /** Suppression logique d'une fleur identifiée par son id serveur (pull). */
     @Query(
         "UPDATE flowers SET deletedAt = :deletedAt, updatedAt = :deletedAt, " +

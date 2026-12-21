@@ -70,6 +70,13 @@ private class NoopFlowerDao : FlowerDao {
     override suspend fun pendingImageUploads(): List<FlowerEntity> = emptyList()
     override suspend fun setImagePendingUpload(id: Long, pending: Boolean) = Unit
     override suspend fun setImagePath(id: Long, path: String) = Unit
+    override suspend fun updateLocation(
+        id: Long,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    ) = Unit
     override suspend fun softDeleteByServerId(serverId: String, deletedAt: Long) = Unit
     override suspend fun countActive(): Int = 0
     override suspend fun countDistinctSpecies(): Int = 0

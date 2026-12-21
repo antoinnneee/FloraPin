@@ -19,7 +19,7 @@ object ImageQualityPolicy {
     )
     val premium = ImageEncodingProfile(
         tier = ImageQualityTier.PREMIUM,
-        maxEdge = 4_000,
+        maxEdge = 4_096,
         webpQuality = 90,
     )
 

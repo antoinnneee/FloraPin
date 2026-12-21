@@ -52,6 +52,26 @@ class FlowerRepositoryTest {
         ) = Unit
         override suspend fun markFailed(id: Long) = Unit
         override suspend fun setImagePath(id: Long, path: String) = Unit
+        override suspend fun updateLocation(
+            id: Long,
+            latitude: Double,
+            longitude: Double,
+            accuracyMeters: Float,
+            updatedAt: Long,
+        ) {
+            stored = stored.map {
+                if (it.id == id && it.deletedAt == null && it.latitude == null) {
+                    it.copy(
+                        latitude = latitude,
+                        longitude = longitude,
+                        accuracyMeters = accuracyMeters,
+                        updatedAt = updatedAt,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
         override suspend fun findByServerId(serverId: String): FlowerEntity? = null
         override suspend fun allActive(): List<FlowerEntity> = emptyList()
         override suspend fun recentActive(limit: Int): List<FlowerEntity> = emptyList()

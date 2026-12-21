@@ -1,6 +1,8 @@
 package com.florapin.app.capture
 
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import java.io.File
  * Localisation GNSS native via LocationManager.
  */
 private const val GPS_PROBE_INTERVAL_MS = 3_000L
+private const val TIMING_TAG = "CaptureTiming"
 
 /**
  * État de la récupération GPS pour la capture courante.
@@ -107,6 +110,7 @@ fun CaptureFlow(
         permissions = listOf(AppPermission.CAMERA, AppPermission.LOCATION),
     )
     val cameraGranted = permissions.statuses[AppPermission.CAMERA]?.isGranted == true
+    val locationGranted = permissions.statuses[AppPermission.LOCATION]?.isGranted == true
 
     val locationProvider = remember(context) { LocationProvider(context) }
     val flowerRepo = remember(context) { FlowerRepository.from(context) }
@@ -123,6 +127,10 @@ fun CaptureFlow(
     var photoCount by rememberSaveable { mutableIntStateOf(0) }
     // URI brut renvoyé par la caméra, en attente de persistance.
     var pendingUri: Uri? by remember { mutableStateOf(null) }
+    // Horodatage monotone du dernier appui sur l'obturateur (mesure de latence).
+    var lastShutterElapsedMs: Long? by remember { mutableStateOf(null) }
+    // Enrichissement GPS différé si la couverture a été enregistrée avant le fix.
+    var pendingGpsEnrichment by rememberSaveable { mutableStateOf(false) }
     // Photo actuellement en revue (null => on affiche la caméra).
     var captured: Captured? by remember { mutableStateOf(null) }
     var locationState: LocationState by remember { mutableStateOf(LocationState.Loading) }
@@ -130,22 +138,32 @@ fun CaptureFlow(
     // prise si aucune position n'est disponible (et non après coup).
     var gpsFix: GpsFixState by remember { mutableStateOf(GpsFixState.Searching) }
 
-    // Sonde la position en continu tant que l'aperçu caméra est visible (permission
-    // caméra accordée et aucune photo en revue). On coupe le sondage dès qu'on
-    // quitte la visée pour ne pas solliciter le GPS inutilement.
-    LaunchedEffect(cameraGranted, captured) {
-        if (!cameraGranted || captured != null) return@LaunchedEffect
+    // Pré-charge la position dès l'ouverture de la capture (dès que la permission
+    // localisation est accordée) et sonde en continu tant que l'aperçu caméra est
+    // affiché. Suspendu pendant la persistance et la revue.
+    LaunchedEffect(locationGranted, cameraGranted, captured, pendingUri) {
+        if (!locationGranted) {
+            if (cameraGranted) gpsFix = GpsFixState.Unavailable
+            return@LaunchedEffect
+        }
+        if (captured != null || pendingUri != null) return@LaunchedEffect
         while (isActive) {
+            val startedAt = SystemClock.elapsedRealtime()
             val point = runCatching { locationProvider.currentLocation() }.getOrNull()
+            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            Log.d(TIMING_TAG, "gps_probe_done found=${point != null} elapsedMs=$elapsedMs")
             gpsFix = if (point != null) GpsFixState.Fixed(point) else GpsFixState.Unavailable
             delay(GPS_PROBE_INTERVAL_MS)
         }
     }
 
-    // Persiste la photo prise : crée la fleur (couverture) à la première, sinon
-    // rattache une photo additionnelle au groupe.
+    // Persiste la photo immédiatement sans bloquer l'affichage de la revue sur le
+    // GPS : la première photo réutilise le fix déjà obtenu ou déclenche un
+    // enrichissement asynchrone en arrière-plan.
     LaunchedEffect(pendingUri) {
         val uri = pendingUri ?: return@LaunchedEffect
+        val shutterAt = lastShutterElapsedMs
+        val deliveredAt = SystemClock.elapsedRealtime()
         val path = uri.path
         if (path == null) {
             pendingUri = null
@@ -153,31 +171,46 @@ fun CaptureFlow(
         }
         val existing = flowerId
         if (existing == null) {
-            locationState = LocationState.Loading
-            // Réutilise le fix déjà obtenu pendant la visée si disponible, sinon
-            // tente une dernière acquisition ponctuelle.
-            val point = (gpsFix as? GpsFixState.Fixed)?.point
-                ?: runCatching { locationProvider.currentLocation() }.getOrNull()
-            locationState = if (point != null) {
-                LocationState.Available(point)
-            } else {
-                LocationState.Unavailable
+            val initialPoint = (gpsFix as? GpsFixState.Fixed)?.point
+            locationState = when {
+                initialPoint != null -> LocationState.Available(initialPoint)
+                locationGranted -> LocationState.Loading
+                else -> LocationState.Unavailable
             }
             val id = runCatching {
-                flowerRepo.saveCapture(imagePath = path, location = point)
+                flowerRepo.saveCapture(imagePath = path, location = initialPoint)
             }.getOrNull()
+            val dbSavedAt = SystemClock.elapsedRealtime()
+            Log.d(
+                TIMING_TAG,
+                "db_saved cover=${id != null} gpsPrefetched=${initialPoint != null} " +
+                    "fromDeliverMs=${dbSavedAt - deliveredAt} " +
+                    "fromShutterMs=${shutterAt?.let { dbSavedAt - it } ?: -1}",
+            )
             if (id != null) {
                 albumId?.let { targetAlbumId ->
                     runCatching { albumRepo.addFlower(targetAlbumId, id) }
                 }
                 flowerId = id
                 photoCount = 1
+                pendingGpsEnrichment = initialPoint == null && locationGranted
                 captured = Captured.Cover(uri)
+                val shownAt = SystemClock.elapsedRealtime()
+                Log.d(
+                    TIMING_TAG,
+                    "review_shown cover fromShutterMs=${shutterAt?.let { shownAt - it } ?: -1}",
+                )
             }
         } else {
             val photoId = runCatching {
                 photoRepo.addLocalPhoto(existing, path)
             }.getOrNull()
+            val dbSavedAt = SystemClock.elapsedRealtime()
+            Log.d(
+                TIMING_TAG,
+                "db_saved added=${photoId != null} fromDeliverMs=${dbSavedAt - deliveredAt} " +
+                    "fromShutterMs=${shutterAt?.let { dbSavedAt - it } ?: -1}",
+            )
             if (photoId != null) {
                 photoCount += 1
                 captured = Captured.Added(uri, photoId)
@@ -186,12 +219,34 @@ fun CaptureFlow(
         pendingUri = null
     }
 
+    // Complète la position en arrière-plan si la couverture a été enregistrée
+    // avant l'obtention du premier fix GPS. Annulé automatiquement si la capture
+    // est annulée ou quittée.
+    LaunchedEffect(flowerId, pendingGpsEnrichment) {
+        val id = flowerId ?: return@LaunchedEffect
+        if (!pendingGpsEnrichment) return@LaunchedEffect
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.d(TIMING_TAG, "gps_enrich_start flowerId=$id")
+        val point = runCatching { locationProvider.currentLocation() }.getOrNull()
+        val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        Log.d(TIMING_TAG, "gps_enrich_done flowerId=$id found=${point != null} elapsedMs=$elapsedMs")
+        if (point != null) {
+            runCatching { flowerRepo.updateLocation(id, point) }
+            gpsFix = GpsFixState.Fixed(point)
+            locationState = LocationState.Available(point)
+        } else {
+            locationState = LocationState.Unavailable
+        }
+        pendingGpsEnrichment = false
+    }
+
     val cancelCapturedPhoto: () -> Unit = {
         val c = captured
         if (c != null) scope.launch {
             when (c) {
                 is Captured.Cover -> {
                     // Annule entièrement la capture (fleur mono-photo).
+                    pendingGpsEnrichment = false
                     flowerId?.let { id ->
                         albumId?.let { albumRepo.removeFlower(it, id) }
                         flowerRepo.getById(id)?.let { flowerRepo.delete(it) }
@@ -230,6 +285,7 @@ fun CaptureFlow(
                 gpsFix = gpsFix,
                 modifier = modifier,
                 isSavingPhoto = pendingUri != null,
+                onShutterTimestamp = { lastShutterElapsedMs = it },
             )
         }
 

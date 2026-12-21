@@ -23,7 +23,7 @@ data class CompressedImageVariants(val full: File, val thumbnail: File)
 /**
  * Compression locale des captures, hors du thread UI.
  *
- * Le profil standard produit un WebP 3 200 px/Q70 et le premium 4 000 px/Q90.
+ * Le profil standard produit un WebP 3 200 px/Q70 et le premium 4 096 px/Q90.
  * La V1 accorde le profil premium à tous les comptes.
  */
 class ImageCompressionEngine(

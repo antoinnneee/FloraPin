@@ -109,6 +109,13 @@ private class FakeDao : FlowerDao {
     override suspend fun setImagePath(id: Long, path: String) {
         store[id]?.let { store[id] = it.copy(imagePath = path) }
     }
+    override suspend fun updateLocation(
+        id: Long,
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float,
+        updatedAt: Long,
+    ) = Unit
     override suspend fun softDeleteByServerId(serverId: String, deletedAt: Long) {
         store.values.find { it.serverId == serverId }?.let {
             store[it.id] = it.copy(

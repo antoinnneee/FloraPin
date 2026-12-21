@@ -6,15 +6,24 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.OrientationEventListener
+import android.view.ScaleGestureDetector
+import android.view.Surface
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
-import androidx.camera.view.LifecycleCameraController
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -76,24 +86,31 @@ private val NativeTakePicture = object : ActivityResultContracts.TakePicture() {
  * focus manuel, balance des blancs, compensation d'exposition et zoom.
  */
 @SuppressLint("ClickableViewAccessibility")
+@OptIn(markerClass = [ExperimentalZeroShutterLag::class])
 @Composable
 fun CameraScreen(
     onPhotoSaved: (Uri) -> Unit,
     gpsFix: GpsFixState = GpsFixState.Searching,
     modifier: Modifier = Modifier,
     isSavingPhoto: Boolean = false,
+    onShutterTimestamp: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val deliverPhoto by rememberUpdatedState(onPhotoSaved)
+    val reportShutterTimestamp by rememberUpdatedState(onShutterTimestamp)
 
-    val controller = remember {
-        LifecycleCameraController(context).apply {
-            setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE)
-            isTapToFocusEnabled = false
-        }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var imageCaptureUseCase by remember { mutableStateOf<ImageCapture?>(null) }
+    var zslSupported by remember { mutableStateOf<Boolean?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    val previewUseCase = remember {
+        Preview.Builder()
+            .setResolutionSelector(buildPreviewResolutionSelector())
+            .build()
     }
+    val captureResolutionSelector = remember { buildCaptureResolutionSelector() }
 
     var mode by remember { mutableStateOf(CameraMode.CLASSIC) }
     var flash by remember { mutableStateOf(FlashSetting.OFF) }
@@ -111,12 +128,77 @@ fun CameraScreen(
     var cameraReady by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var nativePhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingNativePhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var savingCameraPhoto by remember { mutableStateOf(false) }
     val nativeCameraOpen = nativePhotoPath != null
-    val isCapturing = savingCameraPhoto || nativeCameraOpen || pendingPhotoPath != null || isSavingPhoto
+    val isCapturing = savingCameraPhoto || nativeCameraOpen || pendingNativePhotoPath != null || isSavingPhoto
 
-    DisposableEffect(lifecycleOwner, nativeCameraOpen) {
+    val currentMode = rememberUpdatedState(mode)
+    val currentMacro = rememberUpdatedState(macroEnabled)
+    val currentManualFocus = rememberUpdatedState(proSettings.manualFocus)
+    val currentFlash = rememberUpdatedState(flash)
+    val currentCamera = rememberUpdatedState(boundCamera)
+    val currentZoomRatio = rememberUpdatedState(zoomRatio)
+    val currentMinZoom = rememberUpdatedState(minZoom)
+    val currentMaxZoom = rememberUpdatedState(maxZoom)
+    val previewView = remember {
+        PreviewView(context).apply {
+            val scaleDetector = ScaleGestureDetector(
+                context,
+                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScale(detector: ScaleGestureDetector): Boolean {
+                        val camera = currentCamera.value ?: return false
+                        val next = (currentZoomRatio.value * detector.scaleFactor)
+                            .coerceIn(currentMinZoom.value, currentMaxZoom.value)
+                        camera.cameraControl.setZoomRatio(next)
+                        return true
+                    }
+                },
+            )
+            val tapDetector = GestureDetector(
+                context,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapUp(event: MotionEvent): Boolean {
+                        val camera = currentCamera.value ?: return false
+                        if (currentMode.value == CameraMode.CLASSIC || !currentManualFocus.value) {
+                            tapToFocus(
+                                camera = camera,
+                                previewView = this@apply,
+                                x = event.x,
+                                y = event.y,
+                                macroEnabled = currentMode.value == CameraMode.CLASSIC && currentMacro.value,
+                            )
+                            focusPoint = Offset(event.x, event.y)
+                        }
+                        return true
+                    }
+                },
+            )
+            setOnTouchListener { _, event ->
+                scaleDetector.onTouchEvent(event)
+                if (!scaleDetector.isInProgress) {
+                    tapDetector.onTouchEvent(event)
+                }
+                true
+            }
+        }
+    }
+
+    DisposableEffect(context) {
+        val future = ProcessCameraProvider.getInstance(context)
+        val listener = Runnable {
+            runCatching { future.get() }
+                .onSuccess { cameraProvider = it }
+                .onFailure { Log.w(TAG, "Initialisation CameraX impossible", it) }
+        }
+        future.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose {}
+    }
+
+    val targetCaptureMode = resolveCaptureMode(mode, zslSupported == true)
+
+    DisposableEffect(cameraProvider, lifecycleOwner, nativeCameraOpen, targetCaptureMode) {
+        val provider = cameraProvider
         val zoomObserver = Observer<ZoomState?> { state ->
             if (state != null) {
                 cameraReady = true
@@ -126,44 +208,117 @@ fun CameraScreen(
                 linearZoom = state.linearZoom
             }
         }
-        if (!nativeCameraOpen) {
-            controller.bindToLifecycle(lifecycleOwner)
-            controller.zoomState.observe(lifecycleOwner, zoomObserver)
+        var registeredCamera: Camera? = null
+        if (provider == null || nativeCameraOpen) {
+            provider?.unbindAll()
+            boundCamera = null
+            imageCaptureUseCase = null
+            cameraReady = false
+            return@DisposableEffect onDispose {}
+        }
+
+        previewUseCase.surfaceProvider = previewView.surfaceProvider
+
+        fun bindWith(captureMode: Int): Pair<Camera, ImageCapture>? {
+            // Capture plafonnée à 4 096 px / ~12,6 Mpx (4 096 × 3 072) pour rester
+            // alignée sur le profil WebP Premium et réduire la latence d'encodage.
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(captureMode)
+                .setResolutionSelector(captureResolutionSelector)
+                .setFlashMode(currentFlash.value.captureMode)
+                .setTargetRotation(previewView.display?.rotation ?: Surface.ROTATION_0)
+                .build()
+            return try {
+                provider.unbindAll()
+                val camera = provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    previewUseCase,
+                    capture,
+                )
+                camera to capture
+            } catch (error: Exception) {
+                Log.w(TAG, "Bind caméra échoué (captureMode=$captureMode)", error)
+                null
+            }
+        }
+
+        var bound = bindWith(targetCaptureMode)
+        if (bound == null && targetCaptureMode == ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG) {
+            zslSupported = false
+            bound = bindWith(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+        }
+
+        if (bound != null) {
+            val (camera, capture) = bound
+            registeredCamera = camera
+            boundCamera = camera
+            imageCaptureUseCase = capture
+            val selectedResolution = capture.resolutionInfo?.resolution
+            if (zslSupported == null) {
+                zslSupported = runCatching { camera.cameraInfo.isZslSupported }.getOrDefault(false)
+                Log.d(
+                    CAPTURE_TIMING_TAG,
+                    "camera_bound zslSupported=$zslSupported captureMode=${capture.captureMode} " +
+                        "resolution=$selectedResolution",
+                )
+            } else {
+                Log.d(
+                    CAPTURE_TIMING_TAG,
+                    "camera_rebound captureMode=${capture.captureMode} resolution=$selectedResolution",
+                )
+            }
+            camera.cameraInfo.zoomState.observe(lifecycleOwner, zoomObserver)
         } else {
+            boundCamera = null
+            imageCaptureUseCase = null
             cameraReady = false
         }
+
         onDispose {
-            controller.zoomState.removeObserver(zoomObserver)
-            controller.unbind()
+            registeredCamera?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
+            provider.unbindAll()
         }
     }
 
-    LaunchedEffect(cameraReady) {
+    DisposableEffect(context, imageCaptureUseCase) {
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val rotation = when (orientation) {
+                    in 45 until 135 -> Surface.ROTATION_270
+                    in 135 until 225 -> Surface.ROTATION_180
+                    in 225 until 315 -> Surface.ROTATION_90
+                    else -> Surface.ROTATION_0
+                }
+                imageCaptureUseCase?.targetRotation = rotation
+            }
+        }
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
+    }
+
+    LaunchedEffect(boundCamera, cameraReady) {
+        val camera = boundCamera ?: return@LaunchedEffect
         if (!cameraReady) return@LaunchedEffect
-        capabilities = readProCapabilities(controller)
+        capabilities = readProCapabilities(camera)
         proSettings = proSettings.coercedTo(capabilities)
     }
 
-    LaunchedEffect(mode, macroEnabled, proSettings, capabilities, cameraReady) {
+    LaunchedEffect(boundCamera, mode, macroEnabled, proSettings, capabilities, cameraReady) {
+        val camera = boundCamera ?: return@LaunchedEffect
         if (!cameraReady) return@LaunchedEffect
-        applyCameraSettings(controller, mode, macroEnabled, proSettings, capabilities)
+        applyCameraSettings(camera, mode, macroEnabled, proSettings, capabilities)
     }
 
-    LaunchedEffect(mode) {
-        controller.imageCaptureMode = if (mode == CameraMode.PRO) {
-            ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
-        } else {
-            ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
-        }
+    LaunchedEffect(imageCaptureUseCase, flash) {
+        imageCaptureUseCase?.flashMode = flash.captureMode
     }
 
-    LaunchedEffect(flash) {
-        controller.imageCaptureFlashMode = flash.captureMode
-    }
-
-    LaunchedEffect(torchEnabled, cameraReady) {
+    LaunchedEffect(boundCamera, torchEnabled, cameraReady) {
+        val camera = boundCamera ?: return@LaunchedEffect
         if (cameraReady) {
-            runCatching { controller.enableTorch(torchEnabled) }
+            runCatching { camera.cameraControl.enableTorch(torchEnabled) }
                 .onFailure { Log.w(TAG, "Torche non appliquée", it) }
         }
     }
@@ -179,11 +334,13 @@ fun CameraScreen(
         val photo = nativePhotoPath?.let(::File) ?: return@rememberLauncherForActivityResult
         context.revokeUriPermission(nativePhotoUri(context, photo), CAMERA_URI_FLAGS)
         nativePhotoPath = null
-        if (saved) pendingPhotoPath = photo.absolutePath else photo.delete()
+        if (saved) pendingNativePhotoPath = photo.absolutePath else photo.delete()
     }
 
-    LaunchedEffect(pendingPhotoPath) {
-        val photo = pendingPhotoPath?.let(::File) ?: return@LaunchedEffect
+    // Vérification des dimensions réservée au retour de l'appareil photo natif :
+    // les captures CameraX internes livrent directement le fichier sans readBounds bloquant.
+    LaunchedEffect(pendingNativePhotoPath) {
+        val photo = pendingNativePhotoPath?.let(::File) ?: return@LaunchedEffect
         val validPhoto = withContext(Dispatchers.IO) {
             val bounds = readBounds(photo)
             photo.parentFile == PhotoStorage.photosDir(context) &&
@@ -191,24 +348,35 @@ fun CameraScreen(
         }
         if (!validPhoto) {
             photo.delete()
-            pendingPhotoPath = null
+            pendingNativePhotoPath = null
             Toast.makeText(context, R.string.camera_capture_failed, Toast.LENGTH_SHORT).show()
             return@LaunchedEffect
         }
         deliverPhoto(Uri.fromFile(photo))
-        pendingPhotoPath = null
+        pendingNativePhotoPath = null
     }
 
     val onShutter = {
-        if (cameraReady && !isCapturing) {
+        val capture = imageCaptureUseCase
+        if (cameraReady && capture != null && !isCapturing) {
+            val shutterElapsedMs = SystemClock.elapsedRealtime()
             savingCameraPhoto = true
+            reportShutterTimestamp(shutterElapsedMs)
             Haptics.tap(haptic)
             takePhoto(
-                controller = controller,
+                imageCapture = capture,
                 context = context,
+                shutterElapsedMs = shutterElapsedMs,
+                mode = mode,
+                flash = flash,
+                macroEnabled = macroEnabled,
                 onSaved = { photo ->
-                    pendingPhotoPath = photo.absolutePath
                     savingCameraPhoto = false
+                    Log.d(
+                        CAPTURE_TIMING_TAG,
+                        "deliver_photo elapsedMs=${SystemClock.elapsedRealtime() - shutterElapsedMs}",
+                    )
+                    deliverPhoto(Uri.fromFile(photo))
                 },
                 onError = { exc ->
                     savingCameraPhoto = false
@@ -243,37 +411,6 @@ fun CameraScreen(
     DisposableEffect(activity) {
         activity?.setVolumeCaptureHandler { currentShutter.value() }
         onDispose { activity?.setVolumeCaptureHandler(null) }
-    }
-
-    val currentMode = rememberUpdatedState(mode)
-    val currentMacro = rememberUpdatedState(macroEnabled)
-    val currentManualFocus = rememberUpdatedState(proSettings.manualFocus)
-    val previewView = remember {
-        PreviewView(context).apply {
-            this.controller = controller
-            val tapDetector = GestureDetector(
-                context,
-                object : GestureDetector.SimpleOnGestureListener() {
-                    override fun onSingleTapUp(event: MotionEvent): Boolean {
-                        if (currentMode.value == CameraMode.CLASSIC || !currentManualFocus.value) {
-                            tapToFocus(
-                                controller = controller,
-                                previewView = this@apply,
-                                x = event.x,
-                                y = event.y,
-                                macroEnabled = currentMode.value == CameraMode.CLASSIC && currentMacro.value,
-                            )
-                            focusPoint = Offset(event.x, event.y)
-                        }
-                        return false
-                    }
-                },
-            )
-            setOnTouchListener { _, event ->
-                tapDetector.onTouchEvent(event)
-                false
-            }
-        }
     }
 
     Box(
@@ -344,7 +481,7 @@ fun CameraScreen(
             onSettingsChange = { proSettings = it },
             onLinearZoom = { value ->
                 linearZoom = value
-                controller.setLinearZoom(value)
+                boundCamera?.cameraControl?.setLinearZoom(value)
             },
             onShutter = onShutter,
             onNativeCamera = onNativeCamera,

@@ -344,6 +344,7 @@ private fun FlowerDetails(model: AppModel, actions: UiActions, flower: FlowerDto
                             flower.id,
                             notes = notes,
                             species = species.ifBlank { null },
+                            clearSpecies = species.isBlank() && !flower.species.isNullOrBlank(),
                         )
                         editingNotes = false
                     },

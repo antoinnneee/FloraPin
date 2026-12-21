@@ -22,7 +22,7 @@ describe('LikesService', () => {
   };
   let flowers: { findOne: jest.Mock };
   let shares: { isVisibleTo: jest.Mock };
-  let notifications: { create: jest.Mock };
+  let notifications: { createSafe: jest.Mock };
   let users: { findByIds: jest.Mock };
   let service: LikesService;
 
@@ -63,7 +63,7 @@ describe('LikesService', () => {
           f.ownerId === viewerId || visibleTo.has(viewerId),
       ),
     };
-    notifications = { create: jest.fn(async () => undefined) };
+    notifications = { createSafe: jest.fn(async () => undefined) };
     users = {
       findByIds: jest.fn(async (ids: string[]) =>
         ids.map((id) => ({ id, displayName: `name-${id}` })),
@@ -82,7 +82,7 @@ describe('LikesService', () => {
     it('pose un cœur et notifie le propriétaire', async () => {
       await service.like(LIKER, FLOWER);
       expect(likes.save).toHaveBeenCalledTimes(1);
-      expect(notifications.create).toHaveBeenCalledWith(OWNER, 'flower_liked', {
+      expect(notifications.createSafe).toHaveBeenCalledWith(OWNER, 'flower_liked', {
         flowerId: FLOWER,
         byUserId: LIKER,
       });
@@ -92,7 +92,7 @@ describe('LikesService', () => {
       await service.like(LIKER, FLOWER);
       await service.like(LIKER, FLOWER);
       expect(likes.save).toHaveBeenCalledTimes(1);
-      expect(notifications.create).toHaveBeenCalledTimes(1);
+      expect(notifications.createSafe).toHaveBeenCalledTimes(1);
     });
 
     it('pose la réaction par défaut (cœur) sans argument (compat ascendante)', async () => {
@@ -110,13 +110,13 @@ describe('LikesService', () => {
       await service.like(LIKER, FLOWER, 'rose');
       expect(likeRows[0].reaction).toBe('rose');
       // Une seule notification : à la première réaction, pas au changement d'emoji.
-      expect(notifications.create).toHaveBeenCalledTimes(1);
+      expect(notifications.createSafe).toHaveBeenCalledTimes(1);
     });
 
     it('ne notifie pas lors d’un auto-cœur', async () => {
       await service.like(OWNER, FLOWER);
       expect(likes.save).toHaveBeenCalledTimes(1);
-      expect(notifications.create).not.toHaveBeenCalled();
+      expect(notifications.createSafe).not.toHaveBeenCalled();
     });
 
     it('lève NotFound si la fleur n’existe pas', async () => {
@@ -131,7 +131,7 @@ describe('LikesService', () => {
         NotFoundException,
       );
       expect(likes.save).not.toHaveBeenCalled();
-      expect(notifications.create).not.toHaveBeenCalled();
+      expect(notifications.createSafe).not.toHaveBeenCalled();
     });
   });
 

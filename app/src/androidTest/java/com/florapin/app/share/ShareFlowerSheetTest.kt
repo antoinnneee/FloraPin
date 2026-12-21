@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -242,9 +244,9 @@ class ShareFlowerSheetTest {
         }
 
         compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText("Alice") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Alice").performClick()
+        compose.onNode(hasText("Alice") and hasClickAction()).performClick()
 
         compose.onNodeWithText("Déjà partagé").assertIsNotEnabled()
     }

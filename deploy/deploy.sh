@@ -173,7 +173,7 @@ echo "📦 Synchronisation de landing/..."
 # y est volumineuse et non versionnée, donc absente des machines qui ne l'ont
 # pas construite. Sans cette exclusion, le --delete de remote_sync effacerait
 # du VPS le téléchargement en ligne au premier déploiement venu.
-remote_sync --exclude 'node_modules/' --exclude 'dist/' \
+remote_sync --exclude 'node_modules/' --exclude 'dist/' --exclude '.astro/' \
     --exclude 'public/telechargements/' --exclude '/src/version.json' \
     "$REPO_ROOT/landing/" "$REMOTE_USER@$REMOTE_HOST:$REMOTE_DIR/landing/" || exit 1
 
@@ -270,33 +270,17 @@ if ! remote_sudo "cd '$REMOTE_DIR' && sudo -S -p '' docker run --rm --pull=alway
     exit 1
 fi
 
-# --- (Re)build de l'image API + (re)démarrage de la stack ---
-# `up -d --build` reconstruit l'image API (npm ci + nest build dans le Dockerfile)
-# puis (re)démarre db + minio + api + proxy. -f docker-compose.yml SEUL : pas
-# d'override dev en prod.
-echo "🔄 (Re)construction de l'API et démarrage de la stack docker compose..."
-# --wait : bloque jusqu'à ce que db + minio soient *healthy* (healthchecks), pour
-# que l'application du schéma ci-dessous tape sur une base prête.
-if ! remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml up -d --build --wait"; then
-    echo "❌ Erreur lors du build/démarrage de la stack docker compose."
+# --- Démarrage de la base et application idempotente du schéma AVANT l'API ---
+# On démarre db d'abord pour que la nouvelle API ne démarre jamais sur un
+# schéma obsolète (colonnes/tables manquantes -> erreurs 500 pendant la fenêtre
+# de bascule). docker-entrypoint-initdb.d ne s'exécute que sur un volume vierge :
+# schema.sql est idempotent et est copié via `docker compose cp` (évite l'inode
+# périmé après rsync).
+echo "🗄️  Démarrage de la base et application du schéma (migrations idempotentes)..."
+if ! remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml up -d --wait db"; then
+    echo "❌ Erreur lors du démarrage de la base de données."
     exit 1
 fi
-
-# --- Application idempotente du schéma (migrations) à CHAQUE déploiement ---
-# docker-entrypoint-initdb.d ne s'exécute QUE sur un volume vierge : sur une base
-# DÉJÀ existante, les changements de schéma ultérieurs (nouvelles colonnes/tables)
-# ne sont jamais appliqués → erreurs 500 (typiquement au login, quand TypeORM
-# SELECT une colonne absente comme users.email_verified).
-# schema.sql est désormais idempotent (CREATE ... IF NOT EXISTS + ALTER ... ADD
-# COLUMN IF NOT EXISTS) : on le REJOUE ici. Le fichier est déjà monté (bind, donc
-# à jour après le rsync) dans le conteneur db ; psql utilise les identifiants
-# internes du conteneur ($POSTGRES_USER/$POSTGRES_DB) — aucun secret côté script.
-echo "🗄️  Application du schéma (migrations idempotentes) à la base..."
-# On COPIE le fichier fraîchement synchronisé dans le conteneur (docker compose cp)
-# au lieu de lire le bind-mount /docker-entrypoint-initdb.d/01-schema.sql : rsync
-# remplace l'inode du fichier hôte, mais un conteneur db créé lors d'un déploiement
-# antérieur garde l'ANCIEN inode monté → il verrait un schéma périmé. La copie
-# garantit que psql applique bien la version à jour.
 if ! { remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml cp '$REMOTE_DIR/backend/db/schema.sql' db:/tmp/schema.sql" \
     && remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -f /tmp/schema.sql'"; }; then
     echo "❌ Échec de l'application du schéma à la base (voir docker compose logs db)."
@@ -309,6 +293,16 @@ if remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docke
     echo "✅ Catalogue d'espèces rechargé (seed idempotent)."
 else
     echo "ℹ️  Seed d'espèces non rejoué (non bloquant)."
+fi
+
+# --- (Re)build de l'image API + (re)démarrage de la stack ---
+# `up -d --build` reconstruit l'image API (npm ci + nest build dans le Dockerfile)
+# puis (re)démarre db + minio + api + proxy sur un schéma déjà migré. -f
+# docker-compose.yml SEUL : pas d'override dev en prod.
+echo "🔄 (Re)construction de l'API et démarrage de la stack docker compose..."
+if ! remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml up -d --build --wait"; then
+    echo "❌ Erreur lors du build/démarrage de la stack docker compose."
+    exit 1
 fi
 
 sleep 3

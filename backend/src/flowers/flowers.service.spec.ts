@@ -136,6 +136,12 @@ class FakeSpeciesService {
     return entry;
   }
 
+  async findById(
+    id: string | null,
+  ): Promise<{ id: string; scientificName: string } | null> {
+    return id ? (this.store.get(id) ?? null) : null;
+  }
+
   async resolveOrCreateByName(
     name: string,
   ): Promise<{ id: string; scientificName: string } | null> {
@@ -258,11 +264,22 @@ describe('FlowersService', () => {
     });
     const id = created.flower.id;
 
-    const speciesId = '11111111-1111-1111-1111-111111111111';
+    const { id: speciesId } = species.seed('Papaver rhoeas');
     const updated = await service.update(OWNER, id, { speciesId });
 
     expect(updated.speciesId).toBe(speciesId);
     expect(repo.store.get(id)!.speciesId).toBe(speciesId);
+  });
+
+  it('rejette un speciesId inexistant par NotFoundException (pas de FK 500)', async () => {
+    const created = await service.create(OWNER, {
+      takenAt: '2026-06-21T09:00:00Z',
+    });
+    await expect(
+      service.update(OWNER, created.flower.id, {
+        speciesId: '11111111-1111-1111-1111-111111111111',
+      }),
+    ).rejects.toThrow('Espèce introuvable.');
   });
 
   it('toResponseMany renvoie une réponse par fleur, dans l’ordre fourni', async () => {

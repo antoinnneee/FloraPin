@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ressources PREVIEW uniquement (src/preview) : elles surchargent celles de
+  src/main pour les builds de test distribués hors Google Play (Pieuvre Hub).
+  Grâce à l'applicationIdSuffix « .preview », cette installation coexiste avec
+  la version Google Play et évite les faux positifs antivirus « Repack ».
+-->
+<resources>
+    <string name="app_name">FloraPin Preview</string>
+</resources>

@@ -1,6 +1,10 @@
 ---
-import { PLAY_STORE_URL } from '../config';
+import { CLOSED_BETA, PLAY_STORE_URL, PLAY_TEST_OPT_IN_URL } from '../config';
 import AccountLinkLayout from '../layouts/AccountLinkLayout.astro';
+const appUrl = CLOSED_BETA ? PLAY_TEST_OPT_IN_URL : PLAY_STORE_URL;
+const appLabel = CLOSED_BETA
+  ? 'Rejoindre le test fermé sur Google Play'
+  : 'Voir FloraPin sur Google Play';
 ---
 
 <AccountLinkLayout title="Réinitialiser votre mot de passe">
@@ -8,15 +12,35 @@ import AccountLinkLayout from '../layouts/AccountLinkLayout.astro';
   <div id="reset-code" hidden>
     <label for="code">Code de réinitialisation</label>
     <input id="code" type="text" readonly autocomplete="off" spellcheck="false" />
+    <button id="copy-code" type="button">Copier</button>
+    <span id="copy-status" role="status" aria-live="polite"></span>
   </div>
-  <p><a href={PLAY_STORE_URL}>Voir FloraPin sur Google Play</a></p>
+  <p id="missing-code" hidden>Aucun code n’a été détecté dans ce lien. Ouvrez directement le lien reçu par e-mail.</p>
+  <p><a href={appUrl}>{appLabel}</a></p>
 </AccountLinkLayout>
 
 <script>
   const code = new URLSearchParams(location.search).get('token');
+  const box = document.querySelector<HTMLElement>('#reset-code')!;
+  const missing = document.querySelector<HTMLElement>('#missing-code')!;
+  const input = document.querySelector<HTMLInputElement>('#code')!;
+  const copyBtn = document.querySelector<HTMLButtonElement>('#copy-code')!;
+  const copyStatus = document.querySelector<HTMLElement>('#copy-status')!;
+
   if (code) {
-    document.querySelector<HTMLInputElement>('#code')!.value = code;
-    document.querySelector<HTMLElement>('#reset-code')!.hidden = false;
+    input.value = code;
+    box.hidden = false;
     history.replaceState(null, '', location.pathname);
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(input.value);
+        copyStatus.textContent = 'Code copié.';
+      } catch {
+        input.select();
+        copyStatus.textContent = 'Sélectionnez le code pour le copier.';
+      }
+    });
+  } else {
+    missing.hidden = false;
   }
 </script>

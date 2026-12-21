@@ -25,6 +25,7 @@ import { ObservabilityModule } from './observability/observability.module';
 import { ProposalsModule } from './proposals/proposals.module';
 import { PushModule } from './push/push.module';
 import { ReportsModule } from './reports/reports.module';
+import { RetentionCleanupModule } from './retention/retention-cleanup.module';
 import { SharesModule } from './shares/shares.module';
 import { SpeciesModule } from './species/species.module';
 import { StorageCleanupModule } from './storage/storage-cleanup.module';
@@ -50,6 +51,9 @@ import { UsersModule } from './users/users.module';
         database: config.get<string>('DATABASE_NAME', 'florapin'),
         autoLoadEntities: true,
         synchronize: false,
+        extra: {
+          max: Number(config.get<string>('DATABASE_POOL_MAX', '20')),
+        },
       }),
     }),
     MailModule,
@@ -78,6 +82,7 @@ import { UsersModule } from './users/users.module';
     PushModule,
     SyncModule,
     StorageCleanupModule,
+    RetentionCleanupModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

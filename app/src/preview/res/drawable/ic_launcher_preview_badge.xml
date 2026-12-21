@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Badge vectoriel « PREVIEW » superposé dans le coin inférieur droit de l'icône
+  adaptative (canvas 108x108 dp, safe zone circulaire de rayon 33 dp autour du
+  centre 54,54). Reste intégralement lisible sous les masques cercle, squircle
+  et carré arrondi.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Ombre douce sous la pastille pour la détacher des pétales et de la tige -->
+    <path
+        android:fillColor="#400B1C14"
+        android:pathData="M46,68.3 L74,68.3 A5.5,5.5 0 0,1 74,79.3 L46,79.3 A5.5,5.5 0 0,1 46,68.3 Z" />
+
+    <!-- Pastille ambre chaud avec fin liseré vert forêt sombre -->
+    <path
+        android:fillColor="#F4B43A"
+        android:strokeColor="#1B3A2C"
+        android:strokeWidth="1.1"
+        android:pathData="M46,67.5 L74,67.5 A5.5,5.5 0 0,1 74,78.5 L46,78.5 A5.5,5.5 0 0,1 46,67.5 Z" />
+
+    <!-- Lettres « PREVIEW » centrées dans la pastille (x=46..74, y=70.7..75.3) -->
+    <!-- P -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M46.0,75.3 L46.0,70.7 L47.6,70.7 A1.15,1.15 0 0,1 47.6,73.0 L46.0,73.0" />
+    <!-- R -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M50.4,75.3 L50.4,70.7 L52.0,70.7 A1.15,1.15 0 0,1 52.0,73.0 L50.4,73.0 M51.9,73.0 L53.1,75.3" />
+    <!-- E -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M57.4,70.7 L54.9,70.7 L54.9,75.3 L57.4,75.3 M54.9,73.0 L57.0,73.0" />
+    <!-- V -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M59.0,70.7 L60.5,75.3 L62.0,70.7" />
+    <!-- I -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M63.7,70.7 L63.7,75.3" />
+    <!-- E -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M67.9,70.7 L65.4,70.7 L65.4,75.3 L67.9,75.3 M65.4,73.0 L67.5,73.0" />
+    <!-- W -->
+    <path
+        android:strokeColor="#162B21"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M69.6,70.7 L70.6,75.3 L71.8,72.1 L73.0,75.3 L74.0,70.7" />
+</vector>

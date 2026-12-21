@@ -60,7 +60,7 @@ export class LikesService {
     await this.likes.save(this.likes.create({ flowerId, userId, reaction }));
 
     if (flower.ownerId !== userId) {
-      await this.notifications.create(flower.ownerId, 'flower_liked', {
+      await this.notifications.createSafe(flower.ownerId, 'flower_liked', {
         flowerId,
         byUserId: userId,
       });

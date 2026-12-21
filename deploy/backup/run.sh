@@ -43,7 +43,7 @@ verify_mount() {
 case "${1:-}" in
     configure)
         echo "Ce service utilise directement le montage Google Drive de l'hôte (voir repo-dir)."
-        echo "Aucun rclone.conf séparé n'est nécessaire : vérifier rclone-gdrive.service et lancer '$0 about'."
+        echo "Aucun rclone.conf séparé n'est nécessaire : vérifier rclone-gdrive-florapin.service et lancer '$0 about'."
         exit 0 ;;
     password)
         [[ -t 0 && ! -e config/password ]] || exit 1
@@ -96,6 +96,8 @@ case "${1:-}" in
             --stdin-from-command -- docker compose -p florapin-drive-backup \
             --env-file "$app/.env" -f src/compose.yml \
             run --rm --no-deps -T --entrypoint python3 backup /opt/backup/export.py
+        # Vérifie la cohérence structurelle du dépôt monté (via le cache VFS rclone).
+        # Pour une relecture complète des blocs distants, lancer la commande manuelle `check`.
         "$restic" check
         if [[ -s state/incomplete ]]; then
             count=$(tr -cd '0-9' < state/incomplete)

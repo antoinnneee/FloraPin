@@ -416,17 +416,26 @@ export class FlowersService {
       }
     } else {
       if (dto.notes !== undefined) flower.notes = dto.notes;
-      if (dto.species !== undefined) flower.species = dto.species;
+      if (dto.species !== undefined) {
+        const trimmed = dto.species.trim();
+        flower.species = trimmed || null;
+      }
       // Rattachement au référentiel (NODE-128) : le propriétaire pose species_id
       // via le sélecteur. On recharge la relation pour exposer l'espèce résolue.
       if (dto.speciesId !== undefined) {
-        flower.speciesId = dto.speciesId;
+        const ref = await this.species.findById(dto.speciesId);
+        if (!ref) {
+          throw new NotFoundException('Espèce introuvable.');
+        }
+        flower.speciesId = ref.id;
         flower.speciesRef = null;
       } else if (dto.species !== undefined) {
-        // Texte libre sans sélection : on résout nous-mêmes. Couvre aussi la
-        // correction d'un nom déjà rattaché — sans ce recalcul, `species_id`
-        // resterait sur l'ANCIENNE espèce et l'herbier afficherait la mauvaise.
-        flower.speciesId = await this.resolveSpeciesId(dto.species);
+        // Texte libre sans sélection : on résout nous-mêmes (et on efface le
+        // lien si l'utilisateur vide le champ). Couvre aussi la correction d'un
+        // nom déjà rattaché — sans ce recalcul, `species_id` resterait sur
+        // l'ANCIENNE espèce et l'herbier afficherait la mauvaise.
+        const trimmed = dto.species.trim();
+        flower.speciesId = trimmed ? await this.resolveSpeciesId(trimmed) : null;
         flower.speciesRef = null;
       }
       if (dto.tags !== undefined) flower.tags = dto.tags;

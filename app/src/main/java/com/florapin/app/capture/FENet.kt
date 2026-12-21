@@ -3,6 +3,7 @@ package com.florapin.app.capture
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.core.graphics.createBitmap
@@ -51,7 +52,8 @@ internal object FENet {
         use: suspend (Bitmap, Bitmap) -> T,
     ): T = withContext(Dispatchers.Default) {
         progress(0)
-        val bitmap = decodePhoto(source, profile.maxEdge, 32L * 1024 * 1024)
+        val pixelBudget = pixelBudgetFor(context)
+        val bitmap = decodePhoto(source, profile.maxEdge, pixelBudget)
         try {
             val output = lock.withLock {
                 restore(context, model, bitmap, onPreview) {
@@ -68,6 +70,15 @@ internal object FENet {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /** Réduit le budget mémoire sur les appareils contraints (`isLowRamDevice`). */
+    private fun pixelBudgetFor(context: Context): Long {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val lowRam = activityManager?.isLowRamDevice == true
+        val ceiling = if (lowRam) 12L * 1024 * 1024 else 32L * 1024 * 1024
+        val heapBudget = Runtime.getRuntime().maxMemory() / 4 / 4L
+        return minOf(ceiling, maxOf(4L * 1024 * 1024, heapBudget))
     }
 
     /** Le réseau reçoit des tuiles RVB NCHW de taille constante pour toute la photo. */

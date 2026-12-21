@@ -517,10 +517,13 @@ class TestLocalHttpServer(unittest.TestCase):
             return json.loads(resp.read().decode("utf-8"))
 
     def _post_json(self, path: str, payload: Dict[str, object]) -> Dict[str, object]:
+        headers = {"Content-Type": "application/json"}
+        if getattr(self, "csrf_token", None):
+            headers["X-FloraPin-Token"] = self.csrf_token
         req = urllib.request.Request(
             self.base_url + path,
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=5) as resp:
@@ -534,6 +537,10 @@ class TestLocalHttpServer(unittest.TestCase):
             html = resp.read().decode("utf-8")
             self.assertIn("FloraPin", html)
             self.assertIn("PMTiles", html)
+            import re
+            match = re.search(r'<meta name="florapin-token" content="([^"]+)">', html)
+            self.assertIsNotNone(match)
+            self.csrf_token = match.group(1)
 
         # GET /api/bootstrap
         boot = self._get_json("/api/bootstrap")

@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hmac
+import html
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import urllib.parse
@@ -53,6 +56,31 @@ _READERS_LOCK = threading.Lock()
 _READERS: Dict[str, PMTilesReader] = {}
 
 _TILE_ROUTE_RE = re.compile(r"^/tiles/(original|optimized)/(\d+)/(\d+)/(\d+)\.pbf$")
+_MAX_JSON_BYTES = 1 * 1024 * 1024  # 1 Mio
+_CSRF_HEADER = "X-FloraPin-Token"
+_CSRF_TOKEN = secrets.token_urlsafe(32)
+
+
+def _is_loopback_host(host_header: str, port: int) -> bool:
+    if not host_header:
+        return False
+    allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    return host_header.strip().lower() in allowed
+
+
+def _is_loopback_origin(origin_header: Optional[str], port: int) -> bool:
+    if not origin_header:
+        return True
+    allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    return origin_header.strip().lower() in allowed
+
+
+def _inject_csrf_token(raw_html: bytes, token: str) -> bytes:
+    meta = f'<meta name="florapin-token" content="{html.escape(token, quote=True)}">'.encode("utf-8")
+    marker = b"</head>"
+    if marker in raw_html:
+        return raw_html.replace(marker, meta + b"\n" + marker, 1)
+    return meta + b"\n" + raw_html
 
 
 def _get_reader(file_path: str) -> PMTilesReader:
@@ -150,19 +178,42 @@ class OptimizerHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _read_json(self) -> Dict[str, object]:
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        if length <= 0:
+        raw_length = self.headers.get("Content-Length", "0") or "0"
+        length = int(raw_length)
+        if length < 0:
+            raise ValueError("Content-Length invalide.")
+        if length > _MAX_JSON_BYTES:
+            raise OverflowError("Corps JSON trop volumineux.")
+        if length == 0:
             return {}
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
+
+    def _validate_request_origin(self, require_token: bool = False) -> Optional[tuple[int, str]]:
+        port = self.server.server_address[1]
+        if not _is_loopback_host(self.headers.get("Host", ""), port):
+            return (HTTPStatus.FORBIDDEN, "En-tête Host non autorisé.")
+        if not _is_loopback_origin(self.headers.get("Origin"), port):
+            return (HTTPStatus.FORBIDDEN, "Origine cross-site refusée.")
+        if require_token:
+            supplied = (self.headers.get(_CSRF_HEADER) or "").strip()
+            expected = getattr(self.server, "csrf_token", _CSRF_TOKEN)
+            if not supplied or not hmac.compare_digest(supplied, expected):
+                return (HTTPStatus.FORBIDDEN, "Jeton de session invalide ou manquant.")
+        return None
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
 
         if path in ("/", "/index.html"):
+            err = self._validate_request_origin(require_token=False)
+            if err is not None:
+                self._send_json(err[0], {"error": err[1]})
+                return
             with open(INDEX_HTML, "rb") as fh:
-                body = fh.read()
+                token = getattr(self.server, "csrf_token", _CSRF_TOKEN)
+                body = _inject_csrf_token(fh.read(), token)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -276,8 +327,22 @@ class OptimizerHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self) -> None:
+        err = self._validate_request_origin(require_token=True)
+        if err is not None:
+            self._send_json(err[0], {"error": err[1]})
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self._send_json(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                {"error": "Content-Type application/json requis."},
+            )
+            return
         try:
             data = self._read_json()
+        except OverflowError as exc:
+            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
+            return
         except Exception as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"JSON invalide : {exc}"})
             return
@@ -326,6 +391,12 @@ class OptimizerHandler(BaseHTTPRequestHandler):
                         {"error": "Le fichier de sortie doit être différent du fichier source."},
                     )
                     return
+                if not output_path.lower().endswith(".pmtiles"):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "Le fichier de sortie doit porter l'extension .pmtiles."},
+                    )
+                    return
                 cfg = OptimizerConfig.from_dict(data)
                 job_id = uuid.uuid4().hex[:12]
                 with _JOBS_LOCK:
@@ -371,6 +442,7 @@ def main() -> None:
     args = parser.parse_args()
 
     server = ThreadingHTTPServer(("127.0.0.1", args.port), OptimizerHandler)
+    server.csrf_token = _CSRF_TOKEN
     url = f"http://127.0.0.1:{args.port}"
     print(f"FloraPin PMTiles Optimizer prêt sur {url} (Ctrl+C pour quitter)")
     if not args.no_browser:

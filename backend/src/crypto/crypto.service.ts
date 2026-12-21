@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -157,6 +158,20 @@ export class CryptoService {
       if (!ownedSet.has(id)) {
         throw new ForbiddenException(
           'Vous ne pouvez distribuer des clés que pour vos propres fleurs.',
+        );
+      }
+    }
+
+    const recipientIds = [...new Set(grants.map((g) => g.recipientUserId))];
+    const knownKeys = await this.userKeys.find({
+      where: { userId: In(recipientIds) },
+      select: { userId: true },
+    });
+    const knownSet = new Set(knownKeys.map((k) => k.userId));
+    for (const recipientId of recipientIds) {
+      if (!knownSet.has(recipientId)) {
+        throw new BadRequestException(
+          'Destinataire introuvable ou dépourvu de clé publique.',
         );
       }
     }

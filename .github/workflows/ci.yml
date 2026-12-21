@@ -135,6 +135,26 @@ jobs:
       - name: Build
         run: npm run build
 
+  scripts:
+    name: Outillage — deploy & PMTiles
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify shell scripts syntax
+        run: bash -n deploy/deploy.sh deploy/backup/run.sh
+
+      - name: Test Play version selection
+        run: bash deploy/test-play-version.sh
+
+      - name: Compile backup Python scripts
+        run: python3 -m py_compile deploy/backup/export.py deploy/backup/test.py
+
+      - name: Test PMTiles optimizer and server security
+        run: python3 -m unittest discover -s tools/pmtiles_optimizer -p "test_*.py" -v
+
       - name: Unit tests
         run: npm test
 

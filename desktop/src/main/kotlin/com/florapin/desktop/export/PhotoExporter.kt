@@ -175,13 +175,7 @@ class PhotoExporter(private val scope: CoroutineScope) {
                 val name = sanitize(
                     listOfNotNull(stamp, speciesLabel?.let { sanitize(it) }).joinToString("_"),
                 )
-                val extension = when (options.format) {
-                    ExportFormat.JPEG -> "jpg"
-                    ExportFormat.ORIGINAL -> url.substringBefore('?')
-                        .substringAfterLast('.', "webp")
-                        .take(5)
-                        .ifBlank { "webp" }
-                }
+                val extension = ExportNaming.extensionFor(url, options.format)
                 ExportTask(
                     flower = flower,
                     url = url,
@@ -252,6 +246,25 @@ internal object ExportNaming {
         .trim('.', ' ')
         .take(80)
         .ifBlank { "sans-nom" }
+
+    /**
+     * Détermine l'extension du fichier exporté : les photos E2EE téléchargées
+     * depuis l'API portent l'extension `.enc` côté serveur mais sont déchiffrées
+     * en WebP par `ImageStore` — on écrit donc `.webp` pour qu'elles s'ouvrent
+     * normalement sous Windows.
+     */
+    fun extensionFor(url: String, format: ExportFormat): String {
+        if (format == ExportFormat.JPEG) return "jpg"
+        val raw = url.substringBefore('?')
+            .substringBefore('#')
+            .substringAfterLast('/', "")
+            .substringAfterLast('.', "")
+            .lowercase()
+        return when {
+            raw.isBlank() || raw == "enc" || raw.length > 5 -> "webp"
+            else -> raw
+        }
+    }
 
     /** Ajoute un suffixe numérique plutôt que d'écraser un fichier existant. */
     fun uniqueFile(dir: File, name: String): File {

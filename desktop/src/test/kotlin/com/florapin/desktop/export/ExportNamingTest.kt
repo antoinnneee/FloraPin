@@ -108,4 +108,36 @@ class ExportNamingTest {
             "caractère interdit restant dans « $cleaned »",
         )
     }
+
+    @Test
+    fun `une photo E2EE dechiffree est exportee en webp au lieu de enc`() {
+        assertEquals(
+            "webp",
+            ExportNaming.extensionFor(
+                "https://cdn.example/flowers/u/abc.enc?X-Amz-Signature=123",
+                ExportFormat.ORIGINAL,
+            ),
+        )
+        assertEquals(
+            "webp",
+            ExportNaming.extensionFor(
+                "https://cdn.example/flowers/u/sans-extension?sig=1",
+                ExportFormat.ORIGINAL,
+            ),
+        )
+        assertEquals(
+            "jpg",
+            ExportNaming.extensionFor(
+                "https://cdn.example/flowers/u/photo.JPG?sig=1",
+                ExportFormat.ORIGINAL,
+            ),
+        )
+        assertEquals(
+            "jpg",
+            ExportNaming.extensionFor(
+                "https://cdn.example/flowers/u/abc.enc",
+                ExportFormat.JPEG,
+            ),
+        )
+    }
 }

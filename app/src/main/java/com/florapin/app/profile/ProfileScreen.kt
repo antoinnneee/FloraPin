@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -1138,7 +1139,11 @@ private fun PrivacyPolicyLink() {
         TextButton(
             onClick = {
                 val intent = Intent(Intent.ACTION_VIEW, BuildConfig.TERMS_URL.toUri())
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "Aucun navigateur disponible.", Toast.LENGTH_SHORT).show()
+                }
             },
         ) {
             Text("Conditions d'utilisation")
@@ -1146,7 +1151,11 @@ private fun PrivacyPolicyLink() {
         TextButton(
             onClick = {
                 val intent = Intent(Intent.ACTION_VIEW, BuildConfig.PRIVACY_POLICY_URL.toUri())
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "Aucun navigateur disponible.", Toast.LENGTH_SHORT).show()
+                }
             },
         ) {
             Text("Politique de confidentialité")

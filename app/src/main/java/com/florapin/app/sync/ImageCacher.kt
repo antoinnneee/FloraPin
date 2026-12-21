@@ -146,6 +146,8 @@ class ImageCacher(
             return "REMOTE_${key}_$revision.img"
         }
 
+        private val sharedNotificationClient: OkHttpClient by lazy { OkHttpClient() }
+
         /**
          * Télécharge [url], déchiffre si `FPE1` avec [contentKey] (ou
          * [MediaKeyRegistry]), et décode en [Bitmap].
@@ -155,7 +157,7 @@ class ImageCacher(
             timeoutMs: Long = 2_500L,
             contentKey: ByteArray? = null,
         ): Bitmap? {
-            val client = OkHttpClient.Builder()
+            val client = sharedNotificationClient.newBuilder()
                 .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)

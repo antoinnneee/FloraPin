@@ -853,10 +853,16 @@ function setComp(val) {
   updateSliderLabels();
 }
 
+function csrfHeaders(extra = {}) {
+  const meta = document.querySelector('meta[name="florapin-token"]');
+  const token = meta ? meta.getAttribute('content') : '';
+  return token ? { ...extra, 'X-FloraPin-Token': token } : extra;
+}
+
 async function api(path, body) {
   const res = await fetch(path, {
     method: body !== undefined ? 'POST' : 'GET',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    headers: csrfHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json();
@@ -1167,7 +1173,7 @@ function onConfigChange(refreshMap = true) {
     try {
       const res = await fetch('/api/preview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: csrfHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(getConfig()),
         signal: state.previewAbort.signal,
       });

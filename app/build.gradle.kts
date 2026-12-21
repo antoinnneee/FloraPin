@@ -63,6 +63,9 @@ fun keystoreProp(key: String): String? =
 val releaseStoreFile: String? = keystoreProp("RELEASE_STORE_FILE")
 val hasReleaseSigning: Boolean =
     releaseStoreFile != null && rootProject.file(releaseStoreFile).exists()
+val previewStoreFile: String? = keystoreProp("PREVIEW_STORE_FILE")
+val hasPreviewSigning: Boolean =
+    previewStoreFile != null && rootProject.file(previewStoreFile).exists()
 
 android {
     namespace = "com.florapin.app"
@@ -84,8 +87,8 @@ android {
         // service au premier plan : aucun des changements de comportement
         // majeurs du palier ne s'applique.
         targetSdk = 36
-        versionCode = 53
-        versionName = "1.32.1"
+        versionCode = 54
+        versionName = "1.32.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -105,6 +108,14 @@ android {
                 storePassword = keystoreProp("RELEASE_STORE_PASSWORD")
                 keyAlias = keystoreProp("RELEASE_KEY_ALIAS")
                 keyPassword = keystoreProp("RELEASE_KEY_PASSWORD")
+            }
+        }
+        if (hasPreviewSigning) {
+            create("preview") {
+                storeFile = rootProject.file(previewStoreFile!!)
+                storePassword = keystoreProp("PREVIEW_STORE_PASSWORD")
+                keyAlias = keystoreProp("PREVIEW_KEY_ALIAS")
+                keyPassword = keystoreProp("PREVIEW_KEY_PASSWORD")
             }
         }
     }
@@ -157,6 +168,22 @@ android {
                 "\"${apiBaseUrlOverride ?: "https://florapin.pattounecorp.ovh/api/v1/"}\"",
             )
             buildConfigField("boolean", "CHECK_FOR_APP_UPDATES", "true")
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            // Identité distincte pour les builds de test distribués hors Google
+            // Play (Pieuvre Hub) : coexiste avec la version Play Store et évite
+            // les faux positifs antivirus « Repack » liés à la divergence de clé.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            if (hasPreviewSigning) {
+                signingConfig = signingConfigs.getByName("preview")
+            } else if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            // Les mises à jour Preview passent par Pieuvre Hub, pas Google Play.
+            buildConfigField("boolean", "CHECK_FOR_APP_UPDATES", "false")
         }
     }
 
@@ -222,6 +249,8 @@ dependencies {
 
     // Synchronisation et notifications en arrière-plan.
     implementation(libs.androidx.work.runtime.ktx)
+    // Aligne coroutines-core/android avec coroutines-test (évite NoSuchMethodError au runtime androidTest).
+    implementation(libs.kotlinx.coroutines.android)
 
     // Room (persistance locale)
     implementation(libs.androidx.room.runtime)

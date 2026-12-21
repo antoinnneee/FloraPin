@@ -375,7 +375,12 @@ class AppModel(private val scope: CoroutineScope) {
         selection.retain(myFlowers.mapTo(mutableSetOf()) { it.id })
     }
 
-    fun updateFlower(id: String, notes: String? = null, species: String? = null) =
+    fun updateFlower(
+        id: String,
+        notes: String? = null,
+        species: String? = null,
+        clearSpecies: Boolean = false,
+    ) =
         run("Fiche mise à jour") {
             val existing = flowerById(id)
             val contentKey = MediaKeyRegistry.contentKeyForFlower(id)
@@ -384,13 +389,16 @@ class AppModel(private val scope: CoroutineScope) {
                     encryptionVersion = 1,
                     encryptedPayload = FlowerCryptoMapper.encryptMeta(
                         notes = notes ?: existing.notes,
-                        species = species ?: existing.species,
+                        species = if (clearSpecies) null else (species ?: existing.species),
                         tags = existing.tags,
                         contentKey = contentKey,
                     ),
                 )
             } else {
-                UpdateFlowerRequest(notes = notes, species = species)
+                UpdateFlowerRequest(
+                    notes = notes,
+                    species = if (clearSpecies) "" else species,
+                )
             }
             val updated = FlowerCryptoMapper.decryptFlower(
                 apis.flowers.update(id, req),

@@ -46,6 +46,10 @@ data class FlowerMarker(
     val notes: String? = null,
     val takenAt: String? = null,
     val tags: List<String> = emptyList(),
+    /** Identifiant serveur de la fleur (pour afficher les commentaires depuis la carte). */
+    val serverId: String? = null,
+    /** Nombre de commentaires reçus côté serveur. */
+    val commentCount: Int = 0,
     /**
      * Source de la vignette (fichier local ou URL) du bandeau de proximité.
      */
@@ -174,6 +178,8 @@ internal fun List<FlowerDto>.toFriendMarkers(keyPair: IdentityKeyPair? = null): 
                 notes = dto.notes,
                 takenAt = dto.takenAt,
                 tags = dto.tags,
+                serverId = dto.id,
+                commentCount = dto.commentCount,
                 thumbnailModel = dto.previewPhotoUrls().firstOrNull(),
             )
         } else {

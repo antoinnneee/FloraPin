@@ -8,4 +8,7 @@
     <files-path
         name="account_photos"
         path="account_photos/" />
+    <cache-path
+        name="shared_photos"
+        path="shared_photos/" />
 </paths>

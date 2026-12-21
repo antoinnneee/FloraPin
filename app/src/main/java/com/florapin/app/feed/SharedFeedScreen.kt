@@ -71,6 +71,7 @@ import com.florapin.app.R
 import com.florapin.app.data.SavedFlowerEntity
 import com.florapin.app.data.imageModel
 import com.florapin.app.detail.CommentsBottomSheet
+import com.florapin.app.detail.FlowerCommentsPanel
 import com.florapin.app.geo.PlaceNameResolver
 import com.florapin.app.identify.IdentifyScreen
 import com.florapin.app.likes.LikeButton
@@ -594,6 +595,36 @@ internal fun SharedFlowerCard(
                 previewModels = flower.previewPhotoUrls(),
                 fullModels = flower.fullPhotoUrls(),
                 contentDescription = "Fleur partag\u00E9e",
+                viewerTitle = flower.species?.takeIf { it.isNotBlank() } ?: "Fleur partag\u00E9e",
+                viewerSubtitle = item.ownerName?.takeIf { it.isNotBlank() },
+                viewerCommentCount = flower.commentCount,
+                viewerCommentsContent = {
+                    FlowerCommentsPanel(
+                        flowerServerId = flower.id,
+                        onOpenProfile = { onOpenProfile() },
+                    )
+                },
+                viewerDetailsContent = if (flower.notes.isNotBlank() || flower.tags.isNotEmpty()) {
+                    {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (flower.notes.isNotBlank()) {
+                                Text(
+                                    text = flower.notes,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (flower.tags.isNotEmpty()) {
+                                Text(
+                                    text = flower.tags.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
@@ -704,7 +735,7 @@ private fun SharedLocationText(latitude: Double, longitude: Double) {
         mutableStateOf("Localisation")
     }
     LaunchedEffect(context, latitude, longitude) {
-        placeName = PlaceNameResolver.resolve(context, latitude, longitude) ?: "Lieu partage"
+        placeName = PlaceNameResolver.resolve(context, latitude, longitude) ?: "Lieu partagé"
     }
     Text(
         text = "\uD83D\uDCCD $placeName",

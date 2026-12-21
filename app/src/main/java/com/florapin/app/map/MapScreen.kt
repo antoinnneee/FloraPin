@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.florapin.app.BuildConfig
+import com.florapin.app.detail.FlowerCommentsPanel
 import com.florapin.app.ui.components.BloomDownloadIndicator
 import com.florapin.app.ui.components.FullscreenPhotoViewer
 import com.florapin.app.ui.layout.topBarHeight
@@ -83,6 +84,12 @@ fun MapScreen(
         FullscreenPhotoViewer(
             models = marker.photoUrls.ifEmpty { listOfNotNull(marker.photoUrl) },
             startIndex = 0,
+            title = marker.species?.takeIf { it.isNotBlank() } ?: "Observation d'ami",
+            subtitle = formatFriendDate(marker.takenAt),
+            commentCount = marker.serverId?.let { marker.commentCount },
+            commentsContent = marker.serverId?.let { serverId ->
+                { FlowerCommentsPanel(flowerServerId = serverId) }
+            },
             onDismiss = { friendFlower = null },
             detailsContent = { FriendFlowerDetails(marker) },
         )
@@ -390,19 +397,17 @@ private fun FriendFlowerDetails(marker: FlowerMarker) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .background(MaterialTheme.colorScheme.background),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = marker.species?.takeIf { it.isNotBlank() } ?: "Espece non identifiee",
-            style = MaterialTheme.typography.headlineMedium,
+            text = marker.species?.takeIf { it.isNotBlank() } ?: "Espèce non identifiée",
+            style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
         DetailField(
-            label = "Commentaire",
-            value = marker.notes?.takeIf { it.isNotBlank() } ?: "Aucun commentaire",
+            label = "Notes",
+            value = marker.notes?.takeIf { it.isNotBlank() } ?: "Aucune note",
         )
         formatFriendDate(marker.takenAt)?.let { date ->
             DetailField(label = "Date", value = date)

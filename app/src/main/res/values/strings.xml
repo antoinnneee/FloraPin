@@ -42,4 +42,46 @@
     <string name="delete_flower_message">La fleur et ses photos seront définitivement supprimées. Cette action est irréversible.</string>
     <string name="delete_flower_confirm">Supprimer</string>
     <string name="delete_flower_cancel">Annuler</string>
+
+    <!-- Visionneur de photo plein écran. -->
+    <string name="viewer_close">Fermer</string>
+    <string name="viewer_more_actions">Plus d’actions</string>
+    <string name="viewer_cover_badge">Couverture</string>
+    <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="viewer_comments">Commentaires</string>
+    <string name="viewer_comments_count">Commentaires %1$d</string>
+    <string name="viewer_info">Infos</string>
+    <string name="viewer_enhance">Retouche</string>
+    <string name="viewer_share">Partager</string>
+    <string name="viewer_download">Télécharger</string>
+    <string name="viewer_download_device">Télécharger sur l’appareil</string>
+    <string name="viewer_share_app">Partager vers une app…</string>
+    <string name="viewer_share_other_app">Autre app…</string>
+    <string name="viewer_share_title">Partager la photo</string>
+    <string name="viewer_share_photo_label">Photo %1$d sur %2$d</string>
+    <string name="viewer_share_save_hint">Enregistre dans Pictures/FloraPin en qualité d’origine.</string>
+    <string name="viewer_make_cover">Définir comme couverture</string>
+    <string name="viewer_details_location">Infos &amp; localisation</string>
+    <string name="viewer_delete_photo">Supprimer cette photo</string>
+    <string name="viewer_delete_photo_index">Supprimer la photo %1$d</string>
+    <string name="viewer_delete_last_label">Dernière photo (non supprimable)</string>
+    <string name="viewer_delete_title">Supprimer cette photo ?</string>
+    <string name="viewer_delete_subtitle">Seule la photo %1$d sur %2$d sera retirée du groupe.</string>
+    <string name="viewer_delete_cover_warning">C’est la photo de couverture actuelle. La photo suivante deviendra automatiquement la nouvelle couverture.</string>
+    <string name="viewer_delete_last_subtitle">Il n’y a plus qu’une photo dans cette observation.</string>
+    <string name="viewer_delete_last_warning">Dernière photo restante : une observation doit conserver au moins une image.</string>
+    <string name="viewer_delete_confirm">Supprimer uniquement celle-ci</string>
+    <string name="viewer_photo_deleted">Photo retirée du groupe</string>
+    <string name="viewer_undo">Annuler</string>
+    <string name="viewer_saved_gallery">Photo enregistrée dans Pictures/FloraPin</string>
+    <string name="viewer_save_failed">Impossible d’enregistrer la photo</string>
+    <string name="viewer_share_failed">Impossible de partager la photo</string>
+    <string name="viewer_no_share_app">Aucune application de partage</string>
+    <string name="viewer_cover_updated">Définie comme photo de couverture</string>
+    <string name="viewer_expand_sheet">Agrandir le panneau</string>
+    <string name="viewer_collapse_sheet">Réduire le panneau</string>
+    <string name="viewer_thumbnail_cd">Afficher la photo %1$d</string>
+    <string name="viewer_reset_zoom">Réinitialiser le zoom</string>
+    <string name="viewer_previous_photo">Photo précédente</string>
+    <string name="viewer_next_photo">Photo suivante</string>
 </resources>

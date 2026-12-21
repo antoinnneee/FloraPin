@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.florapin.app.detail.CommentsBottomSheet
+import com.florapin.app.detail.FlowerCommentsPanel
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.IdentificationStatus
 import com.florapin.app.network.dto.MyIdentificationRequestDto
@@ -371,6 +372,12 @@ private fun IdentifyCard(
                 previewModels = flower.previewPhotoUrls(),
                 fullModels = flower.fullPhotoUrls(),
                 contentDescription = "Fleur à identifier",
+                viewerTitle = "À identifier",
+                viewerSubtitle = flower.ownerName.takeIf { it.isNotBlank() },
+                viewerCommentCount = flower.commentCount,
+                viewerCommentsContent = {
+                    FlowerCommentsPanel(flowerServerId = flower.id)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(184.dp),
@@ -457,6 +464,11 @@ private fun MyRequestCard(
                 previewModels = flower.previewPhotoUrls(),
                 fullModels = flower.fullPhotoUrls(),
                 contentDescription = "Ma fleur en attente d'identification",
+                viewerTitle = "Ma demande",
+                viewerCommentCount = flower.commentCount,
+                viewerCommentsContent = {
+                    FlowerCommentsPanel(flowerServerId = flower.id)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(184.dp),

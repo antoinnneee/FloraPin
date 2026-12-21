@@ -611,17 +611,9 @@ fun CommentsBottomSheet(
     onOpenProfile: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val commentsVm: CommentsViewModel = viewModel(
-        key = "comments-$flowerServerId",
-        factory = CommentsViewModel.factory(LocalContext.current),
-    )
-    LaunchedEffect(flowerServerId) {
-        commentsVm.bind(flowerServerId)
-    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        CommentsSection(
-            viewModel = commentsVm,
-            scrollComments = true,
+        FlowerCommentsPanel(
+            flowerServerId = flowerServerId,
             onOpenProfile = { userId ->
                 onDismiss()
                 onOpenProfile(userId)
@@ -632,6 +624,31 @@ fun CommentsBottomSheet(
                 .padding(bottom = 24.dp),
         )
     }
+}
+
+/**
+ * Panneau de commentaires réutilisable dans une feuille modale ou directement
+ * dans le tiroir inférieur de la visionneuse plein écran.
+ */
+@Composable
+fun FlowerCommentsPanel(
+    flowerServerId: String,
+    modifier: Modifier = Modifier,
+    onOpenProfile: (String) -> Unit = {},
+) {
+    val commentsVm: CommentsViewModel = viewModel(
+        key = "comments-$flowerServerId",
+        factory = CommentsViewModel.factory(LocalContext.current),
+    )
+    LaunchedEffect(flowerServerId) {
+        commentsVm.bind(flowerServerId)
+    }
+    CommentsSection(
+        viewModel = commentsVm,
+        scrollComments = true,
+        onOpenProfile = onOpenProfile,
+        modifier = modifier,
+    )
 }
 
 @Composable

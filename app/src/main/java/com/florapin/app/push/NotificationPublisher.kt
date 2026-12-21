@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.florapin.app.crypto.CryptoEngine
@@ -58,9 +57,7 @@ internal class NotificationPublisher(private val context: Context) {
         bigPicture: android.graphics.Bitmap?,
     ) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ensureChannels(manager)
-        }
+        ensureChannels(manager)
         val channelId = channelFor(type)
         // Regroupement (TÂCHE 2.4) : toutes les notifications d'une même fleur (ou
         // d'un même type quand il n'y a pas de fleur) partagent une clé de groupe,
@@ -143,7 +140,6 @@ internal class NotificationPublisher(private val context: Context) {
      * retouche d'un id existant. L'ancien canal unique `florapin_default` est conservé
      * comme repli pour les types non catégorisés (partage) et les types inconnus.
      */
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun ensureChannels(manager: NotificationManager) {
         manager.createNotificationChannel(badgeChannel(CHANNEL_LIKES, "Cœurs"))
         manager.createNotificationChannel(badgeChannel(CHANNEL_COMMENTS, "Commentaires"))
@@ -154,7 +150,6 @@ internal class NotificationPublisher(private val context: Context) {
         manager.createNotificationChannel(badgeChannel(CHANNEL_DEFAULT, "Général"))
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun badgeChannel(id: String, name: String): NotificationChannel =
         NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
             setShowBadge(true)

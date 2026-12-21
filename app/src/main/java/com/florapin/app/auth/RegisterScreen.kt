@@ -1,7 +1,7 @@
 package com.florapin.app.auth
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -164,7 +164,7 @@ fun RegisterScreen(
         val linkColor = MaterialTheme.colorScheme.primary
         val openUrl: (String) -> Unit = { url ->
             runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
             }
         }
         val termsText = remember(linkColor) {

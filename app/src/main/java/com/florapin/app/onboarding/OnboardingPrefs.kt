@@ -1,6 +1,7 @@
 package com.florapin.app.onboarding
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Préférence locale « onboarding déjà vu » (réglage par appareil).
@@ -22,7 +23,7 @@ class OnboardingPrefs(context: Context) {
 
     /** Marque l'onboarding comme terminé (à la fin du dernier écran). */
     fun setDone() {
-        prefs.edit().putBoolean(KEY, true).apply()
+        prefs.edit { putBoolean(KEY, true) }
     }
 
     /**
@@ -42,7 +43,7 @@ class OnboardingPrefs(context: Context) {
      */
     fun markSeenForExistingInstall(hasExistingData: Boolean) {
         if (!prefs.contains(KEY) && hasExistingData) {
-            prefs.edit().putBoolean(KEY, true).apply()
+            prefs.edit { putBoolean(KEY, true) }
         }
     }
 

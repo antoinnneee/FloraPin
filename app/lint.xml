@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- L'application utilise android.util.Log directement ; cette règle provient
+         transitivement d'une dépendance qui embarque Timber. -->
+    <issue id="LogNotTimber" severity="ignore" />
+
+    <!-- Faux positifs sur les chaînes françaises (ex. « Restauration » vs « Restoration »). -->
+    <issue id="Typos">
+        <ignore path="src/main/res/values/strings.xml" />
+    </issue>
+</lint>

@@ -52,6 +52,7 @@ import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -730,9 +731,9 @@ private fun defaultRegionName(): String =
     "Zone ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())}"
 
 private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_000_000_000L -> String.format("%.1f Go", bytes / 1_000_000_000.0)
-    bytes >= 1_000_000L -> String.format("%.1f Mo", bytes / 1_000_000.0)
-    bytes >= 1_000L -> String.format("%.1f Ko", bytes / 1_000.0)
+    bytes >= 1_000_000_000L -> String.format(Locale.FRENCH, "%.1f Go", bytes / 1_000_000_000.0)
+    bytes >= 1_000_000L -> String.format(Locale.FRENCH, "%.1f Mo", bytes / 1_000_000.0)
+    bytes >= 1_000L -> String.format(Locale.FRENCH, "%.1f Ko", bytes / 1_000.0)
     else -> "$bytes o"
 }
 

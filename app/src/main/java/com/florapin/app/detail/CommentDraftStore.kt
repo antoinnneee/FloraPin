@@ -1,6 +1,7 @@
 package com.florapin.app.detail
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 
 /**
@@ -32,12 +33,12 @@ class PrefsCommentDraftStore(context: Context) : CommentDraftStore {
         prefs.getString(key(flowerServerId), "") ?: ""
 
     override fun save(flowerServerId: String, draft: String) {
-        prefs.edit().apply {
+        prefs.edit {
             // Un brouillon vide ne mérite pas d'entrée : on retire la clé plutôt
             // que de laisser une chaîne vide traîner (borne la taille du fichier).
             if (draft.isEmpty()) remove(key(flowerServerId))
             else putString(key(flowerServerId), draft)
-        }.apply()
+        }
     }
 
     private fun key(flowerServerId: String) = "draft_$flowerServerId"

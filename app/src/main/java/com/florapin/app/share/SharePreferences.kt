@@ -1,6 +1,7 @@
 package com.florapin.app.share
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 
 /** Destinataire présélectionné à l'ouverture de la feuille de partage. */
@@ -48,14 +49,14 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
     fun includeGps(): Boolean = prefs.getBoolean(KEY_INCLUDE_GPS, DEFAULT_INCLUDE_GPS)
 
     fun setIncludeGps(include: Boolean) {
-        prefs.edit().putBoolean(KEY_INCLUDE_GPS, include).apply()
+        prefs.edit { putBoolean(KEY_INCLUDE_GPS, include) }
     }
 
     fun defaultRecipient(): DefaultRecipient =
         DefaultRecipient.fromKey(prefs.getString(KEY_RECIPIENT, null))
 
     fun setDefaultRecipient(recipient: DefaultRecipient) {
-        prefs.edit().putString(KEY_RECIPIENT, recipient.name).apply()
+        prefs.edit { putString(KEY_RECIPIENT, recipient.name) }
     }
 
     /**
@@ -69,7 +70,7 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
             defaultRecipient() != DefaultRecipient.NONE
 
     fun setAutoShare(auto: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_SHARE, auto).apply()
+        prefs.edit { putBoolean(KEY_AUTO_SHARE, auto) }
     }
 
     /**
@@ -90,7 +91,7 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
         if (friendId.isBlank()) return
         val updated = (listOf(friendId) + recentFriendIds().filterNot { it == friendId })
             .take(RECENT_LIMIT)
-        recipients.edit().putString(KEY_RECENTS, updated.joinToString(SEPARATOR)).apply()
+        recipients.edit { putString(KEY_RECENTS, updated.joinToString(SEPARATOR)) }
     }
 
     /**
@@ -100,11 +101,11 @@ class SharePreferences(context: Context) : RecentRecipientsStore {
      * de « jamais demandé ».
      */
     fun markSetupDone() {
-        prefs.edit()
-            .putString(KEY_RECIPIENT, defaultRecipient().name)
-            .putBoolean(KEY_INCLUDE_GPS, includeGps())
-            .putBoolean(KEY_AUTO_SHARE, autoShare())
-            .apply()
+        prefs.edit {
+            putString(KEY_RECIPIENT, defaultRecipient().name)
+            putBoolean(KEY_INCLUDE_GPS, includeGps())
+            putBoolean(KEY_AUTO_SHARE, autoShare())
+        }
     }
 
     companion object {

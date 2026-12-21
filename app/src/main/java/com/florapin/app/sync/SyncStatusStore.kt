@@ -2,6 +2,7 @@ package com.florapin.app.sync
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -73,7 +74,7 @@ class SyncStatusStore(context: Context) {
     /** Initialise [KEY_LAST_SUCCESS_AT] uniquement s'il n'a jamais été enregistré. */
     fun seedLastSuccessIfMissing(atMillis: Long) {
         if (!prefs.contains(KEY_LAST_SUCCESS_AT)) {
-            prefs.edit().putLong(KEY_LAST_SUCCESS_AT, atMillis).apply()
+            prefs.edit { putLong(KEY_LAST_SUCCESS_AT, atMillis) }
         }
     }
 
@@ -104,13 +105,13 @@ class SyncStatusStore(context: Context) {
     }
 
     private fun write(outcome: SyncOutcome, message: String?, lastSuccessAt: Long? = null) {
-        val editor = prefs.edit()
-            .putString(KEY_OUTCOME, outcome.name)
-            .putString(KEY_ERROR, message)
-        if (lastSuccessAt != null) {
-            editor.putLong(KEY_LAST_SUCCESS_AT, lastSuccessAt)
+        prefs.edit {
+            putString(KEY_OUTCOME, outcome.name)
+            putString(KEY_ERROR, message)
+            if (lastSuccessAt != null) {
+                putLong(KEY_LAST_SUCCESS_AT, lastSuccessAt)
+            }
         }
-        editor.apply()
     }
 
     private companion object {

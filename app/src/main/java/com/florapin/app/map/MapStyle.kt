@@ -1,6 +1,7 @@
 package com.florapin.app.map
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** Identifiants des préférences locales. Seul [tiles] désigne un fond MapTiler. */
 enum class MapStyle(val id: String, val label: String) {
@@ -39,7 +40,7 @@ class MapStylePreferences(context: Context) {
     fun get(): MapStyle = MapStyle.fromId(prefs.getString(KEY, MapStyle.AUTO.id))
 
     fun set(style: MapStyle) {
-        prefs.edit().putString(KEY, style.id).apply()
+        prefs.edit { putString(KEY, style.id) }
     }
 
     private companion object {

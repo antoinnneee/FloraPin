@@ -1,7 +1,7 @@
 package com.florapin.app.auth
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,7 +110,7 @@ fun ForgotPasswordScreen(
 
         Button(
             onClick = {
-                val uri = Uri.parse(buildPasswordResetMailtoUri(supportEmail, email))
+                val uri = buildPasswordResetMailtoUri(supportEmail, email).toUri()
                 val intent = Intent(Intent.ACTION_SENDTO, uri)
                 val opened = runCatching { context.startActivity(intent) }.isSuccess
                 feedback = if (opened) {

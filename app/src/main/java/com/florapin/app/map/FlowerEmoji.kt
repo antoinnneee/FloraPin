@@ -3,6 +3,7 @@ package com.florapin.app.map
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 
 /**
  * Choix de l'emoji de marqueur en fonction de l'espèce d'une fleur (NODE-112).
@@ -45,7 +46,7 @@ fun emojiToBitmap(emoji: String, sizePx: Int = 72): Bitmap {
         textSize = sizePx * 0.8f
         textAlign = Paint.Align.CENTER
     }
-    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(sizePx, sizePx)
     val canvas = Canvas(bitmap)
     val metrics = paint.fontMetrics
     val centerX = sizePx / 2f

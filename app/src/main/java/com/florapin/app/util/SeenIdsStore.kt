@@ -1,6 +1,7 @@
 package com.florapin.app.util
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 
 /**
@@ -30,7 +31,7 @@ open class SeenIdsStore(
      * ne doit pas conserver la référence mutable d'origine).
      */
     fun markSeen(ids: Set<String>) {
-        prefs.edit().putStringSet(key, HashSet(ids)).apply()
+        prefs.edit { putStringSet(key, HashSet(ids)) }
     }
 
     /** Nombre d'ids courants non encore vus (= valeur du badge). */

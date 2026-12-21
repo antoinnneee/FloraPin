@@ -20,6 +20,7 @@ navigationCompose = "2.8.5"
 
 # Caméra & images
 camerax = "1.4.1"
+exifinterface = "1.4.2"
 onnxruntime = "1.23.2"
 coil = "2.7.0"
 # QR codes (génération + décodage, pur Java, hors-ligne)
@@ -70,6 +71,7 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 onnxruntime = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 # Coil — chargement d'images dans Compose

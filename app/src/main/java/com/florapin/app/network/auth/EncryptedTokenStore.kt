@@ -5,6 +5,7 @@ package com.florapin.app.network.auth
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.florapin.app.crypto.MediaKeyRegistry
@@ -48,7 +49,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
                     previous = prefs.getString(KEY_OFFLINE_USER_ID, null),
                     accountCreatedAt = prefs.getString(KEY_OFFLINE_CREATED_AT, null),
                 )
-                prefs.edit().putString(KEY_LEGACY_DATA_OWNER, owner.orEmpty()).apply()
+                prefs.edit { putString(KEY_LEGACY_DATA_OWNER, owner.orEmpty()) }
             }
             publishSessionState()
         }
@@ -83,7 +84,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         synchronized(prefs) {
             if (authorization() != expected) return
             offlineSession = null
-            prefs.edit().removeActiveLogin().putBoolean(KEY_SESSION_EXPIRED, true).apply()
+            prefs.edit { removeActiveLogin().putBoolean(KEY_SESSION_EXPIRED, true) }
             MediaKeyRegistry.clear()
             publishSessionState()
         }
@@ -91,26 +92,26 @@ class EncryptedTokenStore(context: Context) : TokenStore {
 
     override fun save(accessToken: String, refreshToken: String) {
         synchronized(prefs) {
-            prefs.edit()
-                .putString(KEY_ACCESS, accessToken)
-                .putString(KEY_REFRESH, refreshToken)
-                .apply()
+            prefs.edit {
+                putString(KEY_ACCESS, accessToken)
+                putString(KEY_REFRESH, refreshToken)
+            }
             publishSessionState()
         }
     }
 
     override fun startSession(accessToken: String, refreshToken: String, profile: OfflineLoginProfile) {
         synchronized(prefs) {
-            val editor = prefs.edit()
-            if (userId() != profile.id) {
-                editor.remove(KEY_IDENTITY_PUBLIC).remove(KEY_IDENTITY_PRIVATE)
+            prefs.edit {
+                if (userId() != profile.id) {
+                    remove(KEY_IDENTITY_PUBLIC).remove(KEY_IDENTITY_PRIVATE)
+                }
+                putString(KEY_USER_ID, profile.id)
+                    .putString(KEY_DISPLAY_NAME, profile.displayName)
+                    .putString(KEY_ACCESS, accessToken)
+                    .putString(KEY_REFRESH, refreshToken)
+                    .remove(KEY_SESSION_EXPIRED)
             }
-            editor.putString(KEY_USER_ID, profile.id)
-                .putString(KEY_DISPLAY_NAME, profile.displayName)
-                .putString(KEY_ACCESS, accessToken)
-                .putString(KEY_REFRESH, refreshToken)
-                .remove(KEY_SESSION_EXPIRED)
-                .apply()
             offlineSession = null
             publishSessionState()
         }
@@ -119,11 +120,12 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     override fun startOfflineSession(profile: OfflineLoginProfile) {
         synchronized(prefs) {
             check(prefs.getString(KEY_OFFLINE_USER_ID, null) == profile.id)
-            prefs.edit().removeActiveLogin()
-                .remove(KEY_SESSION_EXPIRED)
-                .putString(KEY_IDENTITY_PUBLIC, prefs.getString(KEY_OFFLINE_IDENTITY_PUBLIC, null))
-                .putString(KEY_IDENTITY_PRIVATE, prefs.getString(KEY_OFFLINE_IDENTITY_PRIVATE, null))
-                .apply()
+            prefs.edit {
+                removeActiveLogin()
+                    .remove(KEY_SESSION_EXPIRED)
+                    .putString(KEY_IDENTITY_PUBLIC, prefs.getString(KEY_OFFLINE_IDENTITY_PUBLIC, null))
+                    .putString(KEY_IDENTITY_PRIVATE, prefs.getString(KEY_OFFLINE_IDENTITY_PRIVATE, null))
+            }
             offlineSession = profile
             publishSessionState()
         }
@@ -134,7 +136,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     override fun saveUserId(userId: String) {
         synchronized(prefs) {
             if (prefs.getBoolean(KEY_SESSION_EXPIRED, false)) return
-            prefs.edit().putString(KEY_USER_ID, userId).apply()
+            prefs.edit { putString(KEY_USER_ID, userId) }
             publishSessionState()
         }
     }
@@ -142,7 +144,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     override fun displayName(): String? = prefs.getString(KEY_DISPLAY_NAME, null) ?: offlineSession?.displayName
 
     override fun saveDisplayName(displayName: String) {
-        prefs.edit().putString(KEY_DISPLAY_NAME, displayName).apply()
+        prefs.edit { putString(KEY_DISPLAY_NAME, displayName) }
     }
 
     override fun identityPublicKey(): String? = prefs.getString(KEY_IDENTITY_PUBLIC, null)
@@ -150,24 +152,23 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     override fun identityPrivateKey(): String? = prefs.getString(KEY_IDENTITY_PRIVATE, null)
 
     override fun saveIdentityKeys(publicKey: String, privateKey: String) {
-        val editor = prefs.edit()
-            .putString(KEY_IDENTITY_PUBLIC, publicKey)
-            .putString(KEY_IDENTITY_PRIVATE, privateKey)
-        if (prefs.contains(KEY_OFFLINE_EMAIL)) {
-            editor
-                .putString(KEY_OFFLINE_IDENTITY_PUBLIC, publicKey)
-                .putString(KEY_OFFLINE_IDENTITY_PRIVATE, privateKey)
+        prefs.edit {
+            putString(KEY_IDENTITY_PUBLIC, publicKey)
+            putString(KEY_IDENTITY_PRIVATE, privateKey)
+            if (prefs.contains(KEY_OFFLINE_EMAIL)) {
+                putString(KEY_OFFLINE_IDENTITY_PUBLIC, publicKey)
+                putString(KEY_OFFLINE_IDENTITY_PRIVATE, privateKey)
+            }
         }
-        editor.apply()
     }
 
     override fun clearIdentityKeys() {
-        prefs.edit()
-            .remove(KEY_IDENTITY_PUBLIC)
-            .remove(KEY_IDENTITY_PRIVATE)
-            .remove(KEY_OFFLINE_IDENTITY_PUBLIC)
-            .remove(KEY_OFFLINE_IDENTITY_PRIVATE)
-            .apply()
+        prefs.edit {
+            remove(KEY_IDENTITY_PUBLIC)
+            remove(KEY_IDENTITY_PRIVATE)
+            remove(KEY_OFFLINE_IDENTITY_PUBLIC)
+            remove(KEY_OFFLINE_IDENTITY_PRIVATE)
+        }
     }
 
     override fun clear() {
@@ -175,7 +176,7 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         // du dernier compte pour permettre une reconnexion locale hors-ligne.
         synchronized(prefs) {
             offlineSession = null
-            prefs.edit().removeActiveLogin().remove(KEY_SESSION_EXPIRED).apply()
+            prefs.edit { removeActiveLogin().remove(KEY_SESSION_EXPIRED) }
             publishSessionState()
         }
     }
@@ -188,26 +189,25 @@ class EncryptedTokenStore(context: Context) : TokenStore {
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
         val verifier = derivePassword(password, salt)
         val accountChanged = prefs.getString(KEY_OFFLINE_USER_ID, null) != profile.id
-        val editor = prefs.edit()
-            .putString(KEY_OFFLINE_EMAIL, email.normalizedEmail())
-            .putString(KEY_OFFLINE_USER_ID, profile.id)
-            .putString(KEY_OFFLINE_DISPLAY_NAME, profile.displayName)
-            .putString(KEY_OFFLINE_CREATED_AT, profile.createdAt)
-            .putBoolean(KEY_OFFLINE_EMAIL_VERIFIED, profile.emailVerified)
-            .putString(KEY_OFFLINE_AVATAR_URL, profile.avatarUrl)
-            .putString(KEY_OFFLINE_SALT, salt.base64())
-            .putString(KEY_OFFLINE_VERIFIER, verifier.base64())
-        if (accountChanged) {
-            editor.remove(KEY_OFFLINE_IDENTITY_PUBLIC).remove(KEY_OFFLINE_IDENTITY_PRIVATE)
+        prefs.edit {
+            putString(KEY_OFFLINE_EMAIL, email.normalizedEmail())
+            putString(KEY_OFFLINE_USER_ID, profile.id)
+            putString(KEY_OFFLINE_DISPLAY_NAME, profile.displayName)
+            putString(KEY_OFFLINE_CREATED_AT, profile.createdAt)
+            putBoolean(KEY_OFFLINE_EMAIL_VERIFIED, profile.emailVerified)
+            putString(KEY_OFFLINE_AVATAR_URL, profile.avatarUrl)
+            putString(KEY_OFFLINE_SALT, salt.base64())
+            putString(KEY_OFFLINE_VERIFIER, verifier.base64())
+            if (accountChanged) {
+                remove(KEY_OFFLINE_IDENTITY_PUBLIC).remove(KEY_OFFLINE_IDENTITY_PRIVATE)
+            }
+            val pub = identityPublicKey()
+            val priv = identityPrivateKey()
+            if (!pub.isNullOrBlank() && !priv.isNullOrBlank()) {
+                putString(KEY_OFFLINE_IDENTITY_PUBLIC, pub)
+                putString(KEY_OFFLINE_IDENTITY_PRIVATE, priv)
+            }
         }
-        val pub = identityPublicKey()
-        val priv = identityPrivateKey()
-        if (!pub.isNullOrBlank() && !priv.isNullOrBlank()) {
-            editor
-                .putString(KEY_OFFLINE_IDENTITY_PUBLIC, pub)
-                .putString(KEY_OFFLINE_IDENTITY_PRIVATE, priv)
-        }
-        editor.apply()
     }
 
     override fun offlineLogin(email: String, password: String): OfflineLoginProfile? =
@@ -232,31 +232,32 @@ class EncryptedTokenStore(context: Context) : TokenStore {
     override fun updateOfflinePassword(password: String) {
         if (!prefs.contains(KEY_OFFLINE_EMAIL)) return
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
-        prefs.edit()
-            .putString(KEY_OFFLINE_SALT, salt.base64())
-            .putString(KEY_OFFLINE_VERIFIER, derivePassword(password, salt).base64())
-            .apply()
+        prefs.edit {
+            putString(KEY_OFFLINE_SALT, salt.base64())
+            putString(KEY_OFFLINE_VERIFIER, derivePassword(password, salt).base64())
+        }
     }
 
     override fun clearOfflineLogin() {
-        prefs.edit().removeOfflineLogin()
-            .remove(KEY_IDENTITY_PUBLIC)
-            .remove(KEY_IDENTITY_PRIVATE)
-            .apply()
+        prefs.edit {
+            removeOfflineLogin()
+                .remove(KEY_IDENTITY_PUBLIC)
+                .remove(KEY_IDENTITY_PRIVATE)
+        }
     }
 
     override fun clearDeletedAccount(accountId: String) {
         synchronized(prefs) {
-            val editor = prefs.edit()
-            if (userId() == accountId) {
-                offlineSession = null
-                editor.removeActiveLogin().remove(KEY_SESSION_EXPIRED)
+            prefs.edit {
+                if (userId() == accountId) {
+                    offlineSession = null
+                    removeActiveLogin().remove(KEY_SESSION_EXPIRED)
+                }
+                if (prefs.getString(KEY_OFFLINE_USER_ID, null) == accountId) {
+                    removeOfflineLogin()
+                    if (userId() == null) remove(KEY_SESSION_EXPIRED)
+                }
             }
-            if (prefs.getString(KEY_OFFLINE_USER_ID, null) == accountId) {
-                editor.removeOfflineLogin()
-                if (userId() == null) editor.remove(KEY_SESSION_EXPIRED)
-            }
-            editor.apply()
             publishSessionState()
         }
     }

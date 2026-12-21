@@ -1,6 +1,7 @@
 package com.florapin.app.feed
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 import com.florapin.app.util.SeenIdsStore
 
@@ -27,7 +28,7 @@ class FeedBadgeStore(context: Context) :
 
     /** Mémorise l'instant [nowIso] (ISO-8601 UTC) comme dernière visite de l'onglet. */
     fun markVisited(nowIso: String) {
-        prefs.edit().putString(KEY_LAST_VISIT, nowIso).apply()
+        prefs.edit { putString(KEY_LAST_VISIT, nowIso) }
     }
 
     private companion object {

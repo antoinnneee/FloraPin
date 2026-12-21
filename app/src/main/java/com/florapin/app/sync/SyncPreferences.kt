@@ -1,6 +1,7 @@
 package com.florapin.app.sync
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Préférence locale « Synchronisation cloud » (réglage par appareil).
@@ -17,7 +18,7 @@ class SyncPreferences(context: Context) {
     fun isEnabled(): Boolean = prefs.getBoolean(KEY, DEFAULT)
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY, enabled).apply()
+        prefs.edit { putBoolean(KEY, enabled) }
     }
 
     /**
@@ -37,7 +38,7 @@ class SyncPreferences(context: Context) {
      */
     fun migrateDefaultForExistingInstall(hasExistingSession: Boolean) {
         if (!prefs.contains(KEY) && hasExistingSession) {
-            prefs.edit().putBoolean(KEY, LEGACY_DEFAULT).apply()
+            prefs.edit { putBoolean(KEY, LEGACY_DEFAULT) }
         }
     }
 

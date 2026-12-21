@@ -1,6 +1,7 @@
 package com.florapin.app.gallery
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -75,12 +76,10 @@ class GalleryDisplayModeStore(context: Context) {
 
     /** Persiste le mode et maintient l'ancienne clé pour une éventuelle rétrogradation. */
     fun setDisplayMode(mode: GalleryDisplayMode) {
-        prefs.edit()
-            .putString(MODE_KEY, mode.name)
-            .apply {
-                mode.density?.let { putString(LEGACY_DENSITY_KEY, it.name) }
-            }
-            .apply()
+        prefs.edit {
+            putString(MODE_KEY, mode.name)
+            mode.density?.let { putString(LEGACY_DENSITY_KEY, it.name) }
+        }
     }
 
     private companion object {

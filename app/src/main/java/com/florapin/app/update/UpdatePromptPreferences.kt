@@ -1,6 +1,7 @@
 package com.florapin.app.update
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** Mémorise la version que l'utilisateur a choisi de ne plus afficher. */
 class UpdatePromptPreferences(context: Context) {
@@ -16,7 +17,7 @@ class UpdatePromptPreferences(context: Context) {
         dismissedVersionCode() != availableVersionCode
 
     fun dismiss(availableVersionCode: Int) {
-        preferences.edit().putInt(KEY_DISMISSED_VERSION, availableVersionCode).apply()
+        preferences.edit { putInt(KEY_DISMISSED_VERSION, availableVersionCode) }
     }
 
     companion object {

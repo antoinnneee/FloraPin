@@ -3,7 +3,8 @@ package com.florapin.app.capture
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.ExifInterface
+import androidx.core.graphics.scale
+import androidx.exifinterface.media.ExifInterface
 import android.os.Build
 import android.system.Os
 import com.florapin.app.data.FlowerRepository
@@ -144,7 +145,7 @@ internal fun encodeEditedPhoto(bitmap: Bitmap, full: File, profile: ImageEncodin
     encodeWebp(bitmap, full, profile.webpQuality)
     val edge = ImageCompressionEngine.THUMBNAIL_MAX_EDGE
     val size = ImageDimensions(bitmap.width, bitmap.height).fitInside(edge)
-    val small = Bitmap.createScaledBitmap(bitmap, size.width, size.height, true)
+    val small = bitmap.scale(size.width, size.height)
     try {
         encodeWebp(small, thumb, ImageCompressionEngine.THUMBNAIL_QUALITY)
     } finally {

@@ -2,6 +2,7 @@ package com.florapin.app.capture
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -20,7 +21,7 @@ class ExperimentalFeaturesPreferences(context: Context) {
         prefs.getBoolean(KEY_PHOTO_ENHANCEMENT, DEFAULT_PHOTO_ENHANCEMENT)
 
     fun setPhotoEnhancementEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PHOTO_ENHANCEMENT, enabled).apply()
+        prefs.edit { putBoolean(KEY_PHOTO_ENHANCEMENT, enabled) }
     }
 
     /** Flux réactif émettant la valeur courante puis chaque modification de la préférence. */

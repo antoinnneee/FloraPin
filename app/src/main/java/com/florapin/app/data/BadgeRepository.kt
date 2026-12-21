@@ -1,6 +1,7 @@
 package com.florapin.app.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.badges.BadgeCalculator
 import com.florapin.app.badges.UnlockedBadge
 import com.florapin.app.geo.RegionResolver
@@ -133,11 +134,11 @@ class BadgeRepository private constructor(
         override fun isDone(): Boolean = prefs.getBoolean(KEY_BASELINE, false)
 
         override fun markDone() {
-            prefs.edit().putBoolean(KEY_BASELINE, true).apply()
+            prefs.edit { putBoolean(KEY_BASELINE, true) }
         }
 
         override fun reset() {
-            prefs.edit().putBoolean(KEY_BASELINE, false).apply()
+            prefs.edit { putBoolean(KEY_BASELINE, false) }
         }
 
         private companion object {

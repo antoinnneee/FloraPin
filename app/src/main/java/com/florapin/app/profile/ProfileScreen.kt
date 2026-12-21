@@ -1137,7 +1137,7 @@ private fun PrivacyPolicyLink() {
     Column {
         TextButton(
             onClick = {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.TERMS_URL))
+                val intent = Intent(Intent.ACTION_VIEW, BuildConfig.TERMS_URL.toUri())
                 context.startActivity(intent)
             },
         ) {
@@ -1145,7 +1145,7 @@ private fun PrivacyPolicyLink() {
         }
         TextButton(
             onClick = {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL))
+                val intent = Intent(Intent.ACTION_VIEW, BuildConfig.PRIVACY_POLICY_URL.toUri())
                 context.startActivity(intent)
             },
         ) {

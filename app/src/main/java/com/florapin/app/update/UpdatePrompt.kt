@@ -3,7 +3,7 @@ package com.florapin.app.update
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,7 +106,7 @@ fun openUpdateLink(context: Context, storeUrl: String) {
     if (playPackageId != null) {
         val marketIntent = Intent(
             Intent.ACTION_VIEW,
-            Uri.parse("market://details?id=$playPackageId"),
+            "market://details?id=$playPackageId".toUri(),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(marketIntent)
@@ -118,14 +118,14 @@ fun openUpdateLink(context: Context, storeUrl: String) {
 
     runCatching {
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+            Intent(Intent.ACTION_VIEW, safeUrl.toUri())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
 
 private fun extractPlayStorePackageId(url: String): String? {
-    val uri = Uri.parse(url)
+    val uri = url.toUri()
     if (uri.host != "play.google.com") return null
     val id = uri.getQueryParameter("id")?.trim()
     return id?.takeIf { it.isNotEmpty() }

@@ -1,7 +1,7 @@
 package com.florapin.app.detail
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import android.system.Os
 import android.util.Log
 import androidx.room.withTransaction
@@ -206,8 +206,8 @@ internal class GalleryPhotoEnhancement(
             if (current.imagePath != imagePath && !compressedSource) return false
             if (snapshot != null) return true
             // Une URL signée peut être renouvelée sans que son objet change.
-            return remoteUrl?.let { Uri.parse(it).encodedPath } ==
-                current.remoteUrl?.let { Uri.parse(it).encodedPath }
+            return remoteUrl?.let { it.toUri().encodedPath } ==
+                current.remoteUrl?.let { it.toUri().encodedPath }
         }
     }
 

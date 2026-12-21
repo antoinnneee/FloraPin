@@ -17,6 +17,13 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Ajouté
+- **Variante Android `preview` (`com.florapin.app.preview`).** Ajout du `buildType` `preview` (héritant de `release` avec `applicationIdSuffix = ".preview"`, `versionNameSuffix = "-preview"`, `CHECK_FOR_APP_UPDATES = false` et prise en charge d'une clé de signature dédiée `PREVIEW_*` avec repli sur la clé locale) et des ressources dédiées (`app/src/preview/res/`) affichant le nom `FloraPin Preview` et un badge vectoriel « PREVIEW » superposé en bas à droite de l'icône adaptative.
+
+### Corrigé
+- **Migration AndroidX KTX (`UseKtx`).** Remplacement des 51 appels éligibles (`SharedPreferences.edit { ... }`, `String.toUri()`, `createBitmap()`, `Bitmap.set`, `Bitmap.scale`) dans 24 fichiers Android ; `LocalSessionDataCleaner.clearPreferences` conserve `commit()` explicitement (`@SuppressLint("UseKtx")`) pour vérifier le booléen retourné.
+- **Nettoyage des avertissements Android Lint.** Passage de `ImageCompressionEngine` à `androidx.exifinterface.media.ExifInterface` (`1.4.2`), `Locale.FRENCH` explicite dans `OfflineMap.formatBytes`, remplacement de `LocalConfiguration.current.screenWidthDp` par `LocalWindowInfo.current.containerSize` et `mutableFloatStateOf` dans `GalleryScreen`, retrait des vérifications `SDK_INT >= 26` obsolètes dans `NotificationPublisher`, fusion de `mipmap-anydpi-v26` dans `mipmap-anydpi` et retrait des PNG de repli pré-API 26 (`ic_launcher.png`, `ic_launcher_round.png`), suppression du `android:label` redondant sur `MainActivity`, suppression de 4 icônes inutilisées (`ic_album_option_02_flower`, `ic_album_option_03_stack`, `ic_album_option_05_tab`, `ic_nav_albums`), et ajout de `app/lint.xml` pour ignorer les faux positifs `LogNotTimber` et `Typos` sur `strings.xml`.
+
 ## [1.32.1] — 2026-12-20
 
 - Entraînement Nano V8.3 depuis le meilleur modèle V8.1 à 732 250 étapes, avec lots mixtes flowers-ext-v1 et comparaison des gains dans le tableau de bord local.

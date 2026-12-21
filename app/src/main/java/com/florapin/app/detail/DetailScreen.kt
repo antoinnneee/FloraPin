@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.RectF
 import android.net.Uri
+import androidx.core.net.toUri
 import android.view.MotionEvent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -1850,7 +1851,7 @@ private fun GeoPoint.toLatLngString(): String =
  */
 private fun openPointInMaps(context: Context, point: GeoPoint) {
     val coords = point.toLatLngString()
-    val uri = Uri.parse("geo:$coords?q=$coords")
+    val uri = "geo:$coords?q=$coords".toUri()
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: ActivityNotFoundException) {

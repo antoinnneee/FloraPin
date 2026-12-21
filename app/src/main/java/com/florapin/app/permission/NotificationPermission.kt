@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.florapin.app.push.NotificationScheduler
 
 /** Prefs de suivi des demandes de permission (une seule sollicitation). */
@@ -45,7 +46,7 @@ fun RequestNotificationPermissionOnce() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)) return@LaunchedEffect
 
-        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+        prefs.edit { putBoolean(KEY_NOTIFICATIONS_ASKED, true) }
         launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

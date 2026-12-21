@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,8 +82,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -146,7 +147,10 @@ fun GalleryScreen(
     val selectedIds by viewModel.selectedIds.collectAsStateWithLifecycle()
     val selectionActive = selectedIds.isNotEmpty()
     val landscape = isLandscape()
-    val phonePortrait = !landscape && LocalConfiguration.current.screenWidthDp < 600
+    val windowWidthDp = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp()
+    }
+    val phonePortrait = !landscape && windowWidthDp < 600.dp
     val isListView = displayMode.isList
     val density = displayMode.density ?: GalleryDensity.COMFORTABLE
 
@@ -751,7 +755,7 @@ private fun BoxScope.MonthFastScroller(
     if (itemCount == 0) return
     val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableStateOf(0f) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
 
     // Fraction de défilement déduite de l'élément visible en tête (hors glissement).
     val scrollFraction by remember {

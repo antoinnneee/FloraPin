@@ -1,5 +1,6 @@
 package com.florapin.app.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -83,6 +84,8 @@ class LocalSessionDataCleaner internal constructor(
         failure?.let { throw it }
     }
 
+    // Le booléen retourné par commit() est vérifié pour garantir la reprise WorkManager si la purge échoue.
+    @SuppressLint("UseKtx")
     private fun clearPreferences(storage: AccountStorage, accountId: String) {
         for (name in privatePreferences) {
             val prefs = context.getSharedPreferences(storage.name(name), Context.MODE_PRIVATE)

@@ -1,6 +1,7 @@
 package com.florapin.app.sync
 
 import android.content.Context
+import androidx.core.content.edit
 import com.florapin.app.data.AccountStorage
 
 /** Persiste l'horodatage serveur du dernier pull réussi (curseur de sync). */
@@ -22,11 +23,11 @@ class PrefsLastSyncStore(context: Context) : LastSyncStore {
     override fun get(): String? = prefs.getString(KEY, null)
 
     override fun set(value: String) {
-        prefs.edit().putString(KEY, value).apply()
+        prefs.edit { putString(KEY, value) }
     }
 
     override fun clear() {
-        prefs.edit().remove(KEY).apply()
+        prefs.edit { remove(KEY) }
     }
 
     private companion object {

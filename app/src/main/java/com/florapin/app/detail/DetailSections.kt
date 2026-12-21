@@ -168,6 +168,7 @@ internal fun ObservationOverview(
     onManagePhotos: () -> Unit,
     proposalsVm: ReceivedProposalsViewModel,
     onSaveClassification: (String, List<String>, SpeciesDto?) -> Unit,
+    onEditLocation: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val point = flower.toGeoPoint()
@@ -175,11 +176,23 @@ internal fun ObservationOverview(
         ?.takeIf { it.isNotBlank() }
         ?: flower.species?.takeIf { it.isNotBlank() }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = "Lieu d’observation",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Lieu d’observation",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+            )
+            if (onEditLocation != null) {
+                IconButton(onClick = onEditLocation) {
+                    BotanicalIcon(R.drawable.ic_edit_botanical, "Modifier la localisation", size = 24.dp)
+                }
+            }
+        }
         if (point != null) {
             val nearbyFlowers = remember(flower.id, point, allFlowers) {
                 findNearbyFlowers(flower, allFlowers)

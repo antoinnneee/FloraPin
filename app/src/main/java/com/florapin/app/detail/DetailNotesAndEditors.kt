@@ -15,25 +15,34 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.florapin.app.R
 import com.florapin.app.data.FlowerEntity
+import com.florapin.app.geo.PlaceNameResolver
+import com.florapin.app.location.GeoPoint
+import com.florapin.app.location.LocationProvider
 import com.florapin.app.network.dto.SpeciesDto
 import com.florapin.app.ui.components.BotanicalIcon
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
+import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ObservationNotes(
@@ -276,4 +285,163 @@ private fun SpeciesSuggestions(suggestions: List<SpeciesDto>, onPick: (SpeciesDt
             }
         }
     }
+}
+
+/**
+ * Convertit une saisie manuelle de coordonnées décimales (virgule ou point) en [GeoPoint].
+ * Si le champ latitude contient une paire `"lat, lon"`, il est découpé automatiquement.
+ */
+internal fun parseManualCoordinates(latitudeInput: String, longitudeInput: String): GeoPoint? {
+    val latTrim = latitudeInput.trim()
+    val lonTrim = longitudeInput.trim()
+    val latStr: String
+    val lonStr: String
+    if (lonTrim.isEmpty() && latTrim.contains(',')) {
+        val parts = latTrim.split(',', limit = 2)
+        if (parts.size != 2) return null
+        latStr = parts[0].trim()
+        lonStr = parts[1].trim()
+    } else {
+        latStr = latTrim.replace(',', '.')
+        lonStr = lonTrim.replace(',', '.')
+    }
+    val lat = latStr.toDoubleOrNull() ?: return null
+    val lon = lonStr.toDoubleOrNull() ?: return null
+    if (!LocationProvider.isValidCoordinate(lat, lon)) return null
+    return GeoPoint(latitude = lat, longitude = lon, accuracyMeters = 0f)
+}
+
+@Composable
+internal fun LocationEditorDialog(
+    flower: FlowerEntity,
+    onSave: (GeoPoint?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val locationProvider = remember(context) { LocationProvider(context) }
+    val initialLat = flower.latitude?.let { "%.6f".format(Locale.US, it) }.orEmpty()
+    val initialLon = flower.longitude?.let { "%.6f".format(Locale.US, it) }.orEmpty()
+    var latitudeText by remember(flower.id, initialLat) { mutableStateOf(initialLat) }
+    var longitudeText by remember(flower.id, initialLon) { mutableStateOf(initialLon) }
+    var locating by remember { mutableStateOf(false) }
+    var locationError by remember { mutableStateOf<String?>(null) }
+
+    val parsed = remember(latitudeText, longitudeText) {
+        parseManualCoordinates(latitudeText, longitudeText)
+    }
+    var resolvedPlace by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(parsed?.latitude, parsed?.longitude) {
+        resolvedPlace = if (parsed != null) {
+            PlaceNameResolver.resolve(context, parsed.latitude, parsed.longitude)
+        } else {
+            null
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Modifier la localisation") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Saisis ou colle des coordonnées décimales (ex. 43.6047, 1.4442).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = latitudeText,
+                    onValueChange = { input ->
+                        locationError = null
+                        val parts = input.split(',', limit = 2)
+                        if (parts.size == 2 && parts[0].trim().toDoubleOrNull() != null &&
+                            parts[1].trim().toDoubleOrNull() != null
+                        ) {
+                            latitudeText = parts[0].trim()
+                            longitudeText = parts[1].trim()
+                        } else {
+                            latitudeText = input
+                        }
+                    },
+                    label = { Text("Latitude") },
+                    singleLine = true,
+                    keyboardOptions = singleLineKeyboardOptions(),
+                    keyboardActions = rememberSingleLineKeyboardActions(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = longitudeText,
+                    onValueChange = {
+                        locationError = null
+                        longitudeText = it
+                    },
+                    label = { Text("Longitude") },
+                    singleLine = true,
+                    keyboardOptions = singleLineKeyboardOptions(),
+                    keyboardActions = rememberSingleLineKeyboardActions(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (parsed != null) {
+                    Text(
+                        text = resolvedPlace?.let { "Lieu : $it" } ?: "Coordonnées valides",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else if (latitudeText.isNotBlank() || longitudeText.isNotBlank()) {
+                    Text(
+                        text = "Coordonnées invalides (latitude -90 à 90, longitude -180 à 180).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                locationError?.let { error ->
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        locating = true
+                        locationError = null
+                        scope.launch {
+                            val current = runCatching { locationProvider.currentLocation() }.getOrNull()
+                            locating = false
+                            if (current != null) {
+                                latitudeText = "%.6f".format(Locale.US, current.latitude)
+                                longitudeText = "%.6f".format(Locale.US, current.longitude)
+                            } else {
+                                locationError = "Position actuelle indisponible."
+                            }
+                        }
+                    },
+                    enabled = !locating,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (locating) "Localisation…" else "Utiliser ma position actuelle")
+                }
+                if (flower.latitude != null && flower.longitude != null) {
+                    TextButton(
+                        onClick = { onSave(null); onDismiss() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Retirer la localisation",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { parsed?.let { onSave(it); onDismiss() } },
+                enabled = parsed != null,
+            ) {
+                Text("Enregistrer")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }

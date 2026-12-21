@@ -109,6 +109,25 @@ export class UpdateFlowerDto {
   takenAt?: string;
 
   @IsOptional()
+  @IsLatitude()
+  latitude?: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100000)
+  accuracyM?: number;
+
+  /** Efface explicitement la position GPS (compatible clients omettant les null). */
+  @IsOptional()
+  @IsBoolean()
+  clearGps?: boolean;
+
+  @IsOptional()
   @IsString()
   @MaxLength(200)
   species?: string;

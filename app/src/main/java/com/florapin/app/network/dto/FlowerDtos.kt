@@ -29,6 +29,10 @@ data class UpdateFlowerRequest(
     /** Diffusion GPS au flux d'amis (NODE-137). */
     val feedIncludeGps: Boolean? = null,
     val takenAt: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracyM: Double? = null,
+    val clearGps: Boolean? = null,
     val species: String? = null,
     /** FK référentiel (NODE-128) : rattache la fleur à une fiche espèce. */
     val speciesId: String? = null,

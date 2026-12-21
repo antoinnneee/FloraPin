@@ -218,7 +218,11 @@ serveur + l'URL présignée d'upload (comme `POST /flowers`). La création est
 **idempotente** : `localId` est persisté (`flowers.client_id`, index unique
 partiel par propriétaire) et un renvoi du même lot renvoie les fleurs existantes
 au lieu de créer des doublons. Il ne s'agit toujours que de **création** : la
-mise à jour d'une fleur déjà synchronisée passe par `PATCH /flowers/:id`.
+mise à jour d'une fleur déjà synchronisée passe par `PATCH /flowers/:id`
+(accepte aussi `latitude`/`longitude`/`accuracyM` en clair v0, `encryptedGps`/
+`wrappedGpsKey` en v1 E2EE — y compris sans `wrappedContentKey` pour ajouter
+une position après création — et `clearGps: true` pour effacer explicitement
+la localisation).
 
 ## Feed des amis (`/feed`) — NODE-23/136
 

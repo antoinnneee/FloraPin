@@ -98,8 +98,20 @@ fun FlowerEntity.toEncryptedPushItem(keyPair: IdentityKeyPair?): Pair<PushItem, 
     return item to updatedEntity
 }
 
+/**
+ * Assure qu'une fleur E2EE v1 dotée de coordonnées GPS possède sa clé symétrique
+ * `gpsKeyB64` persistée localement avant un PATCH serveur.
+ */
+fun FlowerEntity.withEnsuredGpsKey(): FlowerEntity {
+    if (encryptionVersion != 1 || latitude == null || longitude == null) return this
+    if (!gpsKeyB64.isNullOrBlank()) return this
+    val gpsKey = CryptoEngine.generateAesKey()
+    return copy(gpsKeyB64 = CryptoEngine.encodeBase64(gpsKey))
+}
+
 /** Requête PATCH pour mettre à jour une fleur (chiffrée v1 ou en clair v0). */
 fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest {
+    val explicitClearGps = latitude == null && longitude == null && gpsKeyB64 == ""
     val keyStr = contentKeyB64?.takeIf { it.isNotBlank() }
     if (encryptionVersion == 1 && keyStr != null) {
         val contentKey = runCatching { CryptoEngine.decodeBase64(keyStr) }.getOrNull()
@@ -115,13 +127,14 @@ fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest
                     ?.let { runCatching { CryptoEngine.decodeBase64(it) }.getOrNull() }
                     ?: CryptoEngine.generateAesKey()
                 encryptedGps = FlowerCryptoMapper.encryptGps(lat, lon, accuracyMeters?.toDouble(), gpsKey)
-                if (gpsKeyB64.isNullOrBlank() && keyPair != null) {
+                if (keyPair != null) {
                     wrappedGpsKey = CryptoEngine.wrapKey(gpsKey, keyPair.publicKeyB64)
                 }
             }
             return UpdateFlowerRequest(
                 visibility = visibility,
                 feedIncludeGps = feedIncludeGps,
+                clearGps = if (explicitClearGps) true else null,
                 speciesId = speciesId,
                 encryptionVersion = 1,
                 encryptedPayload = encryptedPayload,
@@ -134,6 +147,10 @@ fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest
         notes = notes,
         visibility = visibility,
         feedIncludeGps = feedIncludeGps,
+        latitude = if (!explicitClearGps) latitude else null,
+        longitude = if (!explicitClearGps) longitude else null,
+        accuracyM = if (!explicitClearGps && latitude != null && longitude != null) accuracyMeters?.toDouble() else null,
+        clearGps = if (explicitClearGps) true else null,
         species = species,
         speciesId = speciesId,
         tags = tags,

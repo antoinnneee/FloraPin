@@ -403,18 +403,48 @@ export class FlowersService {
       if (dto.encryptedPayload !== undefined) {
         flower.encryptedPayload = dto.encryptedPayload;
       }
-      if (dto.encryptedGps !== undefined) {
-        flower.encryptedGps = dto.encryptedGps;
-      }
-      if (dto.wrappedContentKey && this.crypto) {
-        await this.crypto.upsertOwnerKey(
-          flower.id,
-          ownerId,
-          dto.wrappedContentKey,
-          dto.wrappedGpsKey,
-        );
+      if (dto.clearGps === true) {
+        flower.encryptedGps = null;
+        if (this.crypto) {
+          await this.crypto.updateOwnerGpsKey(flower.id, ownerId, null);
+        }
+      } else {
+        if (dto.encryptedGps !== undefined) {
+          flower.encryptedGps = dto.encryptedGps;
+        }
+        if (dto.wrappedContentKey && this.crypto) {
+          await this.crypto.upsertOwnerKey(
+            flower.id,
+            ownerId,
+            dto.wrappedContentKey,
+            dto.wrappedGpsKey,
+          );
+        } else if (dto.wrappedGpsKey !== undefined && this.crypto) {
+          await this.crypto.updateOwnerGpsKey(
+            flower.id,
+            ownerId,
+            dto.wrappedGpsKey ?? null,
+          );
+        }
       }
     } else {
+      const hasLat = dto.latitude !== undefined;
+      const hasLng = dto.longitude !== undefined;
+      if (hasLat !== hasLng) {
+        throw new BadRequestException(
+          'latitude et longitude doivent être fournies ensemble.',
+        );
+      }
+      if (dto.clearGps === true) {
+        flower.location = null;
+        flower.accuracyM = null;
+      } else if (hasLat && hasLng) {
+        flower.location = {
+          type: 'Point',
+          coordinates: [dto.longitude!, dto.latitude!],
+        };
+        flower.accuracyM = dto.accuracyM ?? null;
+      }
       if (dto.notes !== undefined) flower.notes = dto.notes;
       if (dto.species !== undefined) {
         const trimmed = dto.species.trim();

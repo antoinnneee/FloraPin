@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +34,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.annotation.VisibleForTesting
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.florapin.app.data.AlbumRepository
 import com.florapin.app.data.FlowerRepository
@@ -56,7 +60,15 @@ import java.io.File
  * Localisation GNSS native via LocationManager.
  */
 private const val GPS_PROBE_INTERVAL_MS = 3_000L
+internal const val GPS_PREFETCH_MAX_AGE_MS = 15_000L
 private const val TIMING_TAG = "CaptureTiming"
+
+/** Indique si une position pré-chargée pendant la visée est encore assez fraîche. */
+internal fun isFreshPrefetchedFix(
+    fixedAtElapsedMs: Long?,
+    nowElapsedMs: Long,
+    maxAgeMs: Long = GPS_PREFETCH_MAX_AGE_MS,
+): Boolean = fixedAtElapsedMs != null && (nowElapsedMs - fixedAtElapsedMs) in 0..maxAgeMs
 
 /**
  * État de la récupération GPS pour la capture courante.
@@ -137,22 +149,47 @@ fun CaptureFlow(
     // État du fix GPS affiché pendant la visée : permet d'avertir *avant* la
     // prise si aucune position n'est disponible (et non après coup).
     var gpsFix: GpsFixState by remember { mutableStateOf(GpsFixState.Searching) }
+    var gpsFixElapsedMs: Long? by remember { mutableStateOf(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Invalide toute position pré-chargée lorsque l'écran quitte le premier plan
+    // afin d'éviter de réutiliser un fix d'avant un déplacement.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                gpsFix = GpsFixState.Searching
+                gpsFixElapsedMs = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Pré-charge la position dès l'ouverture de la capture (dès que la permission
     // localisation est accordée) et sonde en continu tant que l'aperçu caméra est
     // affiché. Suspendu pendant la persistance et la revue.
     LaunchedEffect(locationGranted, cameraGranted, captured, pendingUri) {
         if (!locationGranted) {
-            if (cameraGranted) gpsFix = GpsFixState.Unavailable
+            if (cameraGranted) {
+                gpsFix = GpsFixState.Unavailable
+                gpsFixElapsedMs = null
+            }
             return@LaunchedEffect
         }
         if (captured != null || pendingUri != null) return@LaunchedEffect
         while (isActive) {
             val startedAt = SystemClock.elapsedRealtime()
             val point = runCatching { locationProvider.currentLocation() }.getOrNull()
-            val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            val completedAt = SystemClock.elapsedRealtime()
+            val elapsedMs = completedAt - startedAt
             Log.d(TIMING_TAG, "gps_probe_done found=${point != null} elapsedMs=$elapsedMs")
-            gpsFix = if (point != null) GpsFixState.Fixed(point) else GpsFixState.Unavailable
+            if (point != null) {
+                gpsFix = GpsFixState.Fixed(point)
+                gpsFixElapsedMs = completedAt
+            } else {
+                gpsFix = GpsFixState.Unavailable
+                gpsFixElapsedMs = null
+            }
             delay(GPS_PROBE_INTERVAL_MS)
         }
     }
@@ -171,7 +208,8 @@ fun CaptureFlow(
         }
         val existing = flowerId
         if (existing == null) {
-            val initialPoint = (gpsFix as? GpsFixState.Fixed)?.point
+            val freshPrefetch = isFreshPrefetchedFix(gpsFixElapsedMs, deliveredAt)
+            val initialPoint = if (freshPrefetch) (gpsFix as? GpsFixState.Fixed)?.point else null
             locationState = when {
                 initialPoint != null -> LocationState.Available(initialPoint)
                 locationGranted -> LocationState.Loading
@@ -228,11 +266,13 @@ fun CaptureFlow(
         val startedAt = SystemClock.elapsedRealtime()
         Log.d(TIMING_TAG, "gps_enrich_start flowerId=$id")
         val point = runCatching { locationProvider.currentLocation() }.getOrNull()
-        val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        val completedAt = SystemClock.elapsedRealtime()
+        val elapsedMs = completedAt - startedAt
         Log.d(TIMING_TAG, "gps_enrich_done flowerId=$id found=${point != null} elapsedMs=$elapsedMs")
         if (point != null) {
             runCatching { flowerRepo.updateLocation(id, point) }
             gpsFix = GpsFixState.Fixed(point)
+            gpsFixElapsedMs = completedAt
             locationState = LocationState.Available(point)
         } else {
             locationState = LocationState.Unavailable
@@ -247,6 +287,8 @@ fun CaptureFlow(
                 is Captured.Cover -> {
                     // Annule entièrement la capture (fleur mono-photo).
                     pendingGpsEnrichment = false
+                    gpsFix = GpsFixState.Searching
+                    gpsFixElapsedMs = null
                     flowerId?.let { id ->
                         albumId?.let { albumRepo.removeFlower(it, id) }
                         flowerRepo.getById(id)?.let { flowerRepo.delete(it) }

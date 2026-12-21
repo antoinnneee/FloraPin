@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -67,6 +68,7 @@ class LocationProvider(
         if (!fine && !coarse) return null
 
         val nowMs = System.currentTimeMillis()
+        val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
 
         // Sans permission FINE, Android n'autorise pas GPS_PROVIDER : on lit
         // uniquement PASSIVE_PROVIDER (aucune requête réseau active).
@@ -75,15 +77,16 @@ class LocationProvider(
                 manager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
             }.getOrNull()
             return passive
-                ?.takeIf { isAcceptableFallback(locationAgeMs(it.time, nowMs)) }
+                ?.takeIf { isValidCoordinate(it.latitude, it.longitude) }
+                ?.takeIf { isAcceptableFallback(locationAgeMs(it, nowElapsedNanos, nowMs)) }
                 ?.toGeoPoint()
         }
 
         val lastGps = runCatching {
             manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-        }.getOrNull()
+        }.getOrNull()?.takeIf { isValidCoordinate(it.latitude, it.longitude) }
 
-        if (lastGps != null && isImmediateFresh(locationAgeMs(lastGps.time, nowMs), lastGps.accuracy)) {
+        if (lastGps != null && isImmediateFresh(locationAgeMs(lastGps, nowElapsedNanos, nowMs), lastGps.accuracy)) {
             return lastGps.toGeoPoint()
         }
 
@@ -93,24 +96,25 @@ class LocationProvider(
 
         if (!gpsEnabled) {
             return lastGps
-                ?.takeIf { isAcceptableFallback(locationAgeMs(it.time, nowMs)) }
+                ?.takeIf { isAcceptableFallback(locationAgeMs(it, nowElapsedNanos, nowMs)) }
                 ?.toGeoPoint()
         }
 
         val fresh = withTimeoutOrNull(timeoutMs) {
             requestSingleGpsFix(manager)
-        }
+        }?.takeIf { isValidCoordinate(it.latitude, it.longitude) }
         if (fresh != null) {
             return fresh.toGeoPoint()
         }
 
-        val fallbackNow = System.currentTimeMillis()
+        val fallbackNowMs = System.currentTimeMillis()
+        val fallbackNowElapsedNanos = SystemClock.elapsedRealtimeNanos()
         val latestCached = runCatching {
             manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-        }.getOrNull() ?: lastGps
+        }.getOrNull()?.takeIf { isValidCoordinate(it.latitude, it.longitude) } ?: lastGps
 
         return latestCached
-            ?.takeIf { isAcceptableFallback(locationAgeMs(it.time, fallbackNow)) }
+            ?.takeIf { isAcceptableFallback(locationAgeMs(it, fallbackNowElapsedNanos, fallbackNowMs)) }
             ?.toGeoPoint()
     }
 
@@ -170,9 +174,45 @@ class LocationProvider(
         internal const val IMMEDIATE_FRESH_MAX_AGE_MS = 15_000L
         internal const val IMMEDIATE_FRESH_MAX_ACCURACY_M = 35f
         internal const val FALLBACK_MAX_AGE_MS = 5 * 60_000L
+        private const val NANOS_PER_MS = 1_000_000L
 
-        internal fun locationAgeMs(locationTimeMs: Long, nowMs: Long): Long =
+        internal fun locationAgeMs(
+            locationTimeMs: Long,
+            nowMs: Long,
+        ): Long = nowMs - locationTimeMs
+
+        /**
+         * Privilégie l'horloge monotone (`elapsedRealtimeNanos`) afin de rester
+         * insensible aux sauts d'horloge réseau/fuseau ; retombe sur `time` si
+         * le fournisseur ne renseigne pas l'horodatage monotone.
+         */
+        internal fun locationAgeMs(
+            elapsedRealtimeNanos: Long,
+            nowElapsedNanos: Long,
+            locationTimeMs: Long,
+            nowMs: Long,
+        ): Long = if (elapsedRealtimeNanos > 0L && nowElapsedNanos > 0L) {
+            (nowElapsedNanos - elapsedRealtimeNanos) / NANOS_PER_MS
+        } else {
             nowMs - locationTimeMs
+        }
+
+        private fun locationAgeMs(
+            location: Location,
+            nowElapsedNanos: Long,
+            nowMs: Long,
+        ): Long = locationAgeMs(
+            elapsedRealtimeNanos = location.elapsedRealtimeNanos,
+            nowElapsedNanos = nowElapsedNanos,
+            locationTimeMs = location.time,
+            nowMs = nowMs,
+        )
+
+        internal fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
+            latitude.isFinite() &&
+                longitude.isFinite() &&
+                latitude in -90.0..90.0 &&
+                longitude in -180.0..180.0
 
         internal fun isImmediateFresh(ageMs: Long, accuracyMeters: Float): Boolean =
             ageMs in 0..IMMEDIATE_FRESH_MAX_AGE_MS &&

@@ -235,6 +235,7 @@ fun FlowerDetailPage(
                 identificationVm = identificationVm,
                 proposalsVm = proposalsVm,
                 onSaveNotes = viewModel::saveNotes,
+                onSaveLocation = viewModel::saveLocation,
                 onSaveClassification = viewModel::saveClassification,
                 likeState = likeState,
                 onToggleLike = likeVm::toggle,
@@ -354,6 +355,7 @@ private fun DetailContent(
     identificationVm: IdentificationRequestViewModel,
     proposalsVm: ReceivedProposalsViewModel,
     onSaveNotes: (String) -> Unit,
+    onSaveLocation: (com.florapin.app.location.GeoPoint?) -> Unit,
     onSaveClassification: (String, List<String>, SpeciesDto?) -> Unit,
     likeState: LikeState,
     onToggleLike: () -> Unit,
@@ -388,6 +390,7 @@ private fun DetailContent(
     }
     var selectedSection by remember(flower.id) { mutableStateOf(DetailSection.OVERVIEW) }
     var showSpeciesEditor by remember(flower.id) { mutableStateOf(false) }
+    var showLocationEditor by remember(flower.id) { mutableStateOf(false) }
     var showPhotoManager by remember(flower.id) { mutableStateOf(false) }
     val commentsState by commentsVm.state.collectAsStateWithLifecycle()
 
@@ -433,6 +436,7 @@ private fun DetailContent(
                 onManagePhotos = { showPhotoManager = true },
                 proposalsVm = proposalsVm,
                 onSaveClassification = onSaveClassification,
+                onEditLocation = if (flower.sharedAlbumCopy) null else ({ showLocationEditor = true }),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
             DetailSection.NOTES -> ObservationNotes(
@@ -461,6 +465,14 @@ private fun DetailContent(
             speciesPicker = speciesPicker,
             onSave = { species, selected -> onSaveClassification(species, flower.tags, selected) },
             onDismiss = { showSpeciesEditor = false },
+        )
+    }
+
+    if (showLocationEditor) {
+        LocationEditorDialog(
+            flower = flower,
+            onSave = onSaveLocation,
+            onDismiss = { showLocationEditor = false },
         )
     }
 

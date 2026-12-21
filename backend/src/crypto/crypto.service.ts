@@ -206,6 +206,23 @@ export class CryptoService {
     );
   }
 
+  /**
+   * Met à jour uniquement la clé GPS du propriétaire (ajout/suppression GPS
+   * après création), sans écraser `wrappedContentKey`.
+   */
+  async updateOwnerGpsKey(
+    flowerId: string,
+    ownerId: string,
+    wrappedGpsKey: string | null,
+  ): Promise<void> {
+    const existing = await this.flowerKeys.findOne({
+      where: { flowerId, recipientUserId: ownerId },
+    });
+    if (!existing) return;
+    existing.wrappedGpsKey = wrappedGpsKey;
+    await this.flowerKeys.save(existing);
+  }
+
   async getKeysForViewer(
     flowerIds: string[],
     viewerId: string,

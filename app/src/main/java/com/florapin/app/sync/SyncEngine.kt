@@ -12,6 +12,7 @@ import com.florapin.app.data.registerLocalKeys
 import com.florapin.app.data.toEncryptedPushItem
 import com.florapin.app.data.toEntity
 import com.florapin.app.data.toUpdateRequest
+import com.florapin.app.data.withEnsuredGpsKey
 import com.florapin.app.network.api.FlowersApi
 import com.florapin.app.network.api.SyncApi
 import com.florapin.app.network.dto.FlowerDto
@@ -135,8 +136,12 @@ class SyncEngine(
             }
         }
 
-        updated.forEach { flower ->
+        updated.forEach { rawFlower ->
             try {
+                val flower = rawFlower.withEnsuredGpsKey()
+                if (flower.gpsKeyB64 != rawFlower.gpsKeyB64) {
+                    repository.update(flower)
+                }
                 flower.registerLocalKeys()
                 flowersApi.update(
                     flower.serverId!!,
@@ -144,7 +149,7 @@ class SyncEngine(
                 )
                 repository.markSynced(flower.id, flower.serverId, now(), flower.updatedAt)
             } catch (e: Exception) {
-                handlePushFailure(flower, e)
+                handlePushFailure(rawFlower, e)
             }
         }
 

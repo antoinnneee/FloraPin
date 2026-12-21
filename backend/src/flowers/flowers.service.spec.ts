@@ -444,4 +444,48 @@ describe('FlowersService', () => {
     expect(res.flower.encryptedPayload).toBe('FPE1:cipher-payload');
     expect(res.flower.encryptedGps).toBe('FPE1:cipher-gps');
   });
+
+  it('met à jour puis efface la position GPS en clair', async () => {
+    const { flower } = await service.create(OWNER, {
+      takenAt: '2026-08-01T10:00:00Z',
+      latitude: 49.6116,
+      longitude: 6.1319,
+    });
+
+    const moved = await service.update(OWNER, flower.id, {
+      latitude: 43.6047,
+      longitude: 1.4442,
+      accuracyM: 5,
+    });
+    expect(moved.latitude).toBe(43.6047);
+    expect(moved.longitude).toBe(1.4442);
+    expect(moved.accuracyM).toBe(5);
+
+    const cleared = await service.update(OWNER, flower.id, { clearGps: true });
+    expect(cleared.latitude).toBeNull();
+    expect(cleared.longitude).toBeNull();
+    expect(cleared.accuracyM).toBeNull();
+  });
+
+  it('refuse une mise à jour GPS avec une seule coordonnée', async () => {
+    const { flower } = await service.create(OWNER, {
+      takenAt: '2026-08-01T10:00:00Z',
+    });
+    await expect(
+      service.update(OWNER, flower.id, { latitude: 43.6047 }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('efface encryptedGps avec clearGps sur une fleur E2EE v1', async () => {
+    const { flower } = await service.create(OWNER, {
+      takenAt: '2026-08-01T10:00:00Z',
+      encryptionVersion: 1,
+      encryptedPayload: 'FPE1:cipher-payload',
+      encryptedGps: 'FPE1:cipher-gps',
+      wrappedContentKey: 'W1:eph:wrap-content',
+      wrappedGpsKey: 'W1:eph:wrap-gps',
+    });
+    const cleared = await service.update(OWNER, flower.id, { clearGps: true });
+    expect(cleared.encryptedGps).toBeNull();
+  });
 });

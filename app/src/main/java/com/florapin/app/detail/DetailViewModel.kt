@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
+import com.florapin.app.location.GeoPoint
 import com.florapin.app.network.dto.SpeciesDto
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,12 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
     fun saveNotes(notes: String) {
         val current = flower.value ?: return
         viewModelScope.launch { repository.updateNotes(current, notes) }
+    }
+
+    /** Corrige ou retire manuellement la position GPS de la fleur courante. */
+    fun saveLocation(location: GeoPoint?) {
+        val current = flower.value ?: return
+        viewModelScope.launch { repository.setLocation(current, location) }
     }
 
     /**

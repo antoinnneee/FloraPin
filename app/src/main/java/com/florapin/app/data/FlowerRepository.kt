@@ -52,6 +52,19 @@ class FlowerRepository(private val dao: FlowerDao) {
         updatedAt = System.currentTimeMillis(),
     )
 
+    /** Corrige ou retire manuellement la position GPS d'une fleur existante. */
+    suspend fun setLocation(flower: FlowerEntity, location: GeoPoint?) =
+        dao.update(
+            flower.copy(
+                latitude = location?.latitude,
+                longitude = location?.longitude,
+                accuracyMeters = location?.accuracyMeters,
+                gpsKeyB64 = if (location == null) "" else flower.gpsKeyB64?.takeIf { it.isNotBlank() },
+                syncState = SyncState.PENDING.name,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+
     suspend fun updateNotes(flower: FlowerEntity, notes: String) =
         dao.update(
             flower.copy(

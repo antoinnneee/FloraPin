@@ -150,7 +150,7 @@ export class CryptoService {
     const flowerIds = [...new Set(grants.map((g) => g.flowerId))];
     const owned = await this.flowers.find({
       where: { id: In(flowerIds), ownerId },
-      select: ['id'],
+      select: { id: true },
     });
     const ownedSet = new Set(owned.map((f) => f.id));
     for (const id of flowerIds) {
@@ -218,8 +218,8 @@ export class CryptoService {
   /** Supprime toutes les clés de fleurs échangées entre deux utilisateurs. */
   async revokeKeysBetween(userA: string, userB: string): Promise<void> {
     const [flowersA, flowersB] = await Promise.all([
-      this.flowers.find({ where: { ownerId: userA }, select: ['id'], withDeleted: true }),
-      this.flowers.find({ where: { ownerId: userB }, select: ['id'], withDeleted: true }),
+      this.flowers.find({ where: { ownerId: userA }, select: { id: true }, withDeleted: true }),
+      this.flowers.find({ where: { ownerId: userB }, select: { id: true }, withDeleted: true }),
     ]);
     const idsA = flowersA.map((f) => f.id);
     const idsB = flowersB.map((f) => f.id);

@@ -144,7 +144,7 @@ export class FriendProfileService {
   ): Promise<string[]> {
     const myFlowers = await this.flowers.find({
       where: { ownerId: viewerId },
-      select: ['species'],
+      select: { species: true },
     });
     const mine = new Set<string>();
     for (const f of myFlowers) {

@@ -1,8 +1,8 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -66,7 +66,13 @@ val hasReleaseSigning: Boolean =
 
 android {
     namespace = "com.florapin.app"
-    compileSdk = 36
+    // API 37.2 requise par les dernières bibliothèques AndroidX/Compose/OkHttp
+    // (targetSdk reste à 36 tant que les changements runtime 37 ne sont pas audités).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     androidResources.noCompress += "onnx"
 
     defaultConfig {
@@ -159,13 +165,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

@@ -1617,7 +1617,7 @@ private fun applyCameraSettings(
     }
 
     runCatching {
-        Camera2CameraControl.from(cameraControl).captureRequestOptions = options.build()
+        Camera2CameraControl.from(cameraControl).setCaptureRequestOptions(options.build())
     }.onFailure { Log.w(TAG, "Réglages caméra non appliqués", it) }
 
     val exposureIndex = if (mode == CameraMode.PRO && !settings.manualExposure) {
@@ -1638,13 +1638,14 @@ private fun restoreFocusModeAfterTap(
     if (!macroEnabled) return
     val cameraControl = controller.cameraControl ?: return
     runCatching {
-        Camera2CameraControl.from(cameraControl).captureRequestOptions =
+        Camera2CameraControl.from(cameraControl).setCaptureRequestOptions(
             CaptureRequestOptions.Builder()
                 .setCaptureRequestOption(
                     CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_MACRO,
                 )
-                .build()
+                .build(),
+        )
     }.onFailure { Log.w(TAG, "Mode macro non restauré", it) }
 }
 

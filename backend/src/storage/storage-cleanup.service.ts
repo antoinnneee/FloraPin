@@ -59,10 +59,10 @@ export class StorageCleanupService
     const [flowers, photos, users, objects] = await Promise.all([
       this.flowers.find({
         withDeleted: true,
-        select: ['id', 'imageKey', 'thumbnailKey'],
+        select: { id: true, imageKey: true, thumbnailKey: true },
       }),
-      this.photos.find({ select: ['id', 'imageKey', 'thumbnailKey'] }),
-      this.users.find({ select: ['id', 'avatarKey'] }),
+      this.photos.find({ select: { id: true, imageKey: true, thumbnailKey: true } }),
+      this.users.find({ select: { id: true, avatarKey: true } }),
       this.storage.list('flowers/'),
     ]);
     const referenced = new Set<string>();

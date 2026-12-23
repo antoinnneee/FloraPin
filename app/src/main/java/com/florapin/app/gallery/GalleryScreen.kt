@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -85,6 +87,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -138,6 +141,7 @@ fun GalleryScreen(
 ) {
     val restore by viewModel.restore.collectAsStateWithLifecycle(initialValue = null)
     val flowers by viewModel.flowers.collectAsStateWithLifecycle()
+    val possibleDuplicates by viewModel.possibleDuplicates.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
@@ -156,6 +160,8 @@ fun GalleryScreen(
 
     var showAddToAlbum by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var duplicateToReview by remember { mutableStateOf<DuplicateReview?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { viewModel.refreshBadges() }
 
@@ -247,8 +253,13 @@ fun GalleryScreen(
             if (selectionActive) {
                 viewModel.toggleSelection(flower.id)
             } else {
-                viewModel.markCommentNotificationsRead(flower.serverId)
-                onFlowerClick(flower.id)
+                val keptId = possibleDuplicates[flower.id]
+                if (keptId != null) {
+                    duplicateToReview = DuplicateReview(flower.id, keptId, flower.serverId)
+                } else {
+                    viewModel.markCommentNotificationsRead(flower.serverId)
+                    onFlowerClick(flower.id)
+                }
             }
         }
 
@@ -315,6 +326,7 @@ fun GalleryScreen(
                                                 val flower = row.flower
                                                 FlowerListItem(
                                                     flower = flower,
+                                                    possibleDuplicate = flower.id in possibleDuplicates,
                                                     selected = flower.id in selectedIds,
                                                     hasUnreadComment = flower.serverId
                                                         ?.let { it in unreadCommentFlowerIds } == true,
@@ -365,6 +377,7 @@ fun GalleryScreen(
                                                 val flower = row.flower
                                                 FlowerThumbnail(
                                                     flower = flower,
+                                                    possibleDuplicate = flower.id in possibleDuplicates,
                                                     selected = flower.id in selectedIds,
                                                     hasUnreadComment = flower.serverId
                                                         ?.let { it in unreadCommentFlowerIds } == true,
@@ -461,6 +474,32 @@ fun GalleryScreen(
         AddToAlbumSheet(
             flowerLocalIds = selectedIds.toList(),
             onDismiss = { showAddToAlbum = false },
+        )
+    }
+
+    duplicateToReview?.let { review ->
+        val changedMessage = stringResource(R.string.gallery_duplicate_changed)
+        AlertDialog(
+            onDismissRequest = { duplicateToReview = null },
+            title = { Text(stringResource(R.string.gallery_duplicate_title)) },
+            text = { Text(stringResource(R.string.gallery_duplicate_explanation)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    duplicateToReview = null
+                    scope.launch {
+                        if (!viewModel.deleteMissingDuplicate(review.id, review.keptId)) {
+                            snackbarHostState.showSnackbar(changedMessage)
+                        }
+                    }
+                }) { Text(stringResource(R.string.gallery_duplicate_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    duplicateToReview = null
+                    viewModel.markCommentNotificationsRead(review.serverId)
+                    onFlowerClick(review.id)
+                }) { Text(stringResource(R.string.gallery_duplicate_open)) }
+            },
         )
     }
 
@@ -864,6 +903,7 @@ internal fun FlowerThumbnail(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     sharedScope: FloraSharedScope? = null,
+    possibleDuplicate: Boolean = false,
 ) {
     // Nom de l'espèce si disponible (commun → scientifique → saisie libre),
     // sinon on retombe sur la date de capture.
@@ -889,13 +929,13 @@ internal fun FlowerThumbnail(
         shape = cardShape,
     ) {
         Box {
-                AsyncImage(
-                    model = flower.thumbnailModel(),
+                GalleryCover(
+                    flower = flower,
+                    possibleDuplicate = possibleDuplicate,
                     contentDescription = buildString {
                         append(name ?: "Fleur du ${formatCaptureDate(flower.createdAt)}")
                         if (hasUnreadComment) append(", nouveau commentaire")
                     },
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.82f)
@@ -974,7 +1014,7 @@ internal fun FlowerThumbnail(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FlowerListItem(
+internal fun FlowerListItem(
     flower: FlowerEntity,
     selected: Boolean,
     hasUnreadComment: Boolean,
@@ -982,6 +1022,7 @@ private fun FlowerListItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     sharedScope: FloraSharedScope? = null,
+    possibleDuplicate: Boolean = false,
 ) {
     val name = flower.displayName() ?: "Fleur sans nom"
     val scientificName = flower.speciesScientificName
@@ -1013,10 +1054,11 @@ private fun FlowerListItem(
                     .size(76.dp)
                     .clip(RoundedCornerShape(14.dp)),
             ) {
-                AsyncImage(
-                    model = flower.thumbnailModel(),
+                GalleryCover(
+                    flower = flower,
+                    possibleDuplicate = possibleDuplicate,
                     contentDescription = name,
-                    contentScale = ContentScale.Crop,
+                    compact = true,
                     modifier = Modifier
                         .fillMaxSize()
                         .sharedFlowerImage(sharedScope, flower.id),
@@ -1064,11 +1106,32 @@ private fun FlowerListItem(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (hasUnreadComment || flower.syncBadge(syncEnabled) != null) {
+                val sourceMissing = flower.remoteImageMissing && flower.remoteThumbnailUrl.isNullOrBlank()
+                if (sourceMissing || flower.thumbnailModel() == null || possibleDuplicate || hasUnreadComment || flower.syncBadge(syncEnabled) != null) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (possibleDuplicate) {
+                            Text(
+                                text = stringResource(R.string.gallery_duplicate_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else if (sourceMissing || flower.thumbnailModel() == null) {
+                            Text(
+                                text = stringResource(
+                                    if (flower.mediaPendingDownload) R.string.gallery_image_pending
+                                    else R.string.gallery_image_unavailable,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (hasUnreadComment) {
                             Text(
                                 text = "Nouveau commentaire",
@@ -1079,6 +1142,87 @@ private fun FlowerListItem(
                         flower.syncBadge(syncEnabled)?.let { badge ->
                             Text(text = badge, style = MaterialTheme.typography.labelSmall)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DuplicateReview(
+    val id: Long,
+    val keptId: Long,
+    val serverId: String?,
+)
+
+@Composable
+private fun GalleryCover(
+    flower: FlowerEntity,
+    possibleDuplicate: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val model = remember(flower) { flower.thumbnailModel() }
+    var loadFailed by remember(model) { mutableStateOf(false) }
+    val sourceMissing = flower.remoteImageMissing && flower.remoteThumbnailUrl.isNullOrBlank()
+    val showPlaceholder = model == null || loadFailed || sourceMissing
+    Box(
+        modifier = if (showPlaceholder) {
+            modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+        } else {
+            modifier
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (model != null && !sourceMissing) {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                onSuccess = { loadFailed = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (showPlaceholder) {
+            val statusLabel = stringResource(
+                if (flower.mediaPendingDownload) R.string.gallery_image_pending
+                else R.string.gallery_image_unavailable,
+            )
+            if (compact) {
+                Icon(
+                    imageVector = if (flower.mediaPendingDownload) {
+                        Icons.Outlined.Schedule
+                    } else {
+                        Icons.Outlined.BrokenImage
+                    },
+                    contentDescription = statusLabel,
+                    tint = if (possibleDuplicate) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    if (possibleDuplicate) {
+                        Text(
+                            text = stringResource(R.string.gallery_duplicate_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
                     }
                 }
             }

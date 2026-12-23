@@ -11,6 +11,8 @@ import org.junit.Test
 private class FakePhotoDao : PhotoDao {
     val store = linkedMapOf<Long, PhotoEntity>()
     private var seq = 0L
+    override fun observeFlowerIdsWithPhotos() =
+        flowOf(store.values.filter { it.deletedAt == null }.map { it.flowerLocalId }.distinct())
     override fun observeForFlower(flowerLocalId: Long): Flow<List<PhotoEntity>> =
         flowOf(store.values.filter { it.flowerLocalId == flowerLocalId })
     override suspend fun getById(id: Long) = store[id]

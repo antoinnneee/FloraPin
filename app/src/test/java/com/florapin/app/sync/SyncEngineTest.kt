@@ -1208,12 +1208,13 @@ class SyncEngineTest {
             flowersApi = FakeFlowersApi(),
             uploadFlowerImage = { _, _ -> },
             lastSyncStore = FakeLastSync(),
-            cacheRemoteImageResult = { _, _ -> ImageCacheResult.PermanentlyUnavailable },
+            cacheRemoteImageResult = { _, _ -> ImageCacheResult.RemoteObjectMissing },
         )
 
         engine.pull()
 
         assertEquals(false, dao.store.values.single().mediaPendingDownload)
+        assertEquals(true, dao.store.values.single().remoteImageMissing)
         assertEquals(emptyList<String>(), dao.pendingDownloads())
     }
 

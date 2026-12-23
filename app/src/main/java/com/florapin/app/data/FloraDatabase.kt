@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SavedFlowerEntity::class,
         BadgeEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -357,6 +357,19 @@ abstract class FloraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE flowers ADD COLUMN remoteImageMissing INTEGER NOT NULL DEFAULT 0")
+                // L’ancien état ne distinguait pas une absence d’un échec temporaire.
+                // Refaire une seule vérification via la reprise habituelle, sans toucher aux fiches.
+                db.execSQL(
+                    "UPDATE flowers SET mediaPendingDownload = 1 WHERE serverId IS NOT NULL " +
+                        "AND syncState = 'SYNCED' AND deletedAt IS NULL AND sharedAlbumCopy = 0 " +
+                        "AND imagePath = '' AND remoteImageUrl IS NOT NULL AND remoteImageUrl != ''",
+                )
+            }
+        }
+
         private val databases = mutableMapOf<String, FloraDatabase>()
 
         /** Une instance par compte. Les dépôts existants gardent leur propre base. */
@@ -401,6 +414,7 @@ abstract class FloraDatabase : RoomDatabase() {
                 MIGRATION_17_18,
                 MIGRATION_18_19,
                 MIGRATION_19_20,
+                MIGRATION_20_21,
             ).build()
     }
 }

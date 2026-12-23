@@ -70,7 +70,7 @@ interface FlowerDao {
     /** Met à jour les URLs distantes après un upload réussi et lève la reprise. */
     @Query(
         "UPDATE flowers SET remoteImageUrl = :remoteImageUrl, " +
-            "remoteThumbnailUrl = :remoteThumbnailUrl, mediaPendingDownload = 0 " +
+            "remoteThumbnailUrl = :remoteThumbnailUrl, mediaPendingDownload = 0, remoteImageMissing = 0 " +
             "WHERE serverId = :serverId",
     )
     suspend fun updateRemoteMediaUrls(

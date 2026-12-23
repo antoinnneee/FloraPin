@@ -95,6 +95,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_17_18,
                 FloraDatabase.MIGRATION_18_19,
                 FloraDatabase.MIGRATION_19_20,
+                FloraDatabase.MIGRATION_20_21,
             )
             .build()
 
@@ -228,6 +229,7 @@ class MigrationTest {
                 FloraDatabase.MIGRATION_17_18,
                 FloraDatabase.MIGRATION_18_19,
                 FloraDatabase.MIGRATION_19_20,
+                FloraDatabase.MIGRATION_20_21,
             )
             .build()
 
@@ -239,6 +241,9 @@ class MigrationTest {
                 assertEquals(flower.id.toString(), flower.clientId)
                 assertEquals(false, flower.mediaPendingDownload)
                 assertEquals(listOf("srv-2"), db.flowerDao().pendingDownloads())
+                val unverified = db.flowerDao().findByServerId("srv-2")!!
+                assertEquals(true, unverified.mediaPendingDownload)
+                assertEquals(false, unverified.remoteImageMissing)
                 val local = FlowerEntity(imagePath = "/new.jpg", createdAt = 3000)
                 val id = db.flowerDao().insert(local)
                 assertEquals(local.clientId, db.flowerDao().getById(id)!!.clientId)

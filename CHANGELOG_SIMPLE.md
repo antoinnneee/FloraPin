@@ -28,6 +28,8 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - Le visionneur de photo plein écran permet désormais de masquer les contrôles d’un simple appui pour admirer la photo sans distraction, d’afficher les commentaires et les infos dans un panneau en bas tout en gardant la photo visible, de télécharger ou partager une photo directement vers une autre application, et de supprimer une seule photo d’un groupe avec possibilité d’annuler.
 
 ### Réparé
+- Les photos indisponibles ne laissent plus de carte blanche. Si une fiche semble en double, vous pouvez la vérifier avant de la supprimer.
+- Dans la version Preview, l’application ne se ferme plus après avoir validé l’écran « Comment partages-tu ? » lors du premier lancement.
 - Sur Android, l’amélioration photo utilise moins de mémoire sur les téléphones modestes, les liens vers les conditions d’utilisation et la politique de confidentialité ne provoquent plus de plantage sans navigateur, et deux libellés retrouvent leurs accents.
 - Sur le site web, la page de réinitialisation de mot de passe propose un bouton « Copier » et un lien adapté à la bêta fermée, et la page de suppression de compte indique le bon chemin dans l’application.
 - Sur le compagnon Windows, les photos chiffrées exportées en qualité d’origine sont désormais enregistrées directement en WebP (lisibles sans manipulation) et il est possible d’effacer l’espèce d’une fiche.

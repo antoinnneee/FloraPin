@@ -84,4 +84,12 @@
     <string name="viewer_reset_zoom">Réinitialiser le zoom</string>
     <string name="viewer_previous_photo">Photo précédente</string>
     <string name="viewer_next_photo">Photo suivante</string>
+    <string name="gallery_image_unavailable">Image indisponible</string>
+    <string name="gallery_image_pending">Photo en attente</string>
+    <string name="gallery_duplicate_badge">Doublon possible</string>
+    <string name="gallery_duplicate_title">Doublon sans photo possible</string>
+    <string name="gallery_duplicate_explanation">Une autre fiche a la même date de capture et la même position, avec une photo lisible. Vérifiez cette fiche avant de la retirer de votre galerie sur tous vos appareils. La fiche avec photo sera conservée.</string>
+    <string name="gallery_duplicate_delete">Supprimer cette fiche</string>
+    <string name="gallery_duplicate_open">Voir la fiche</string>
+    <string name="gallery_duplicate_changed">La fiche a changé. Rien n’a été supprimé.</string>
 </resources>

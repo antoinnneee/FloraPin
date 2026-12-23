@@ -1,8 +1,11 @@
 package com.florapin.app.gallery
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import androidx.room.withTransaction
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.florapin.app.data.FloraDatabase
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.network.NetworkModule
@@ -13,11 +16,13 @@ import com.florapin.app.sync.SyncScheduler
 import com.florapin.app.sync.galleryRestoreFor
 import com.florapin.app.util.formatMonthLabel
 import com.florapin.app.util.monthKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,7 +44,35 @@ enum class GallerySort(val label: String) {
  */
 class GalleryViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = FlowerRepository.from(application)
+    private val database = FloraDatabase.getInstance(application)
+    private val repository = FlowerRepository(database.flowerDao())
+    private val photos = database.photoDao()
+
+    internal val possibleDuplicates = combine(
+        repository.flowers,
+        photos.observeFlowerIdsWithPhotos(),
+    ) { flowers, withPhotos ->
+        missingPhotoDuplicates(flowers, withPhotos.toSet(), ::hasReadableImage)
+    }.flowOn(Dispatchers.IO).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
+    /** Revalide les deux fiches avant d'utiliser la suppression et la sync habituelles. */
+    internal suspend fun deleteMissingDuplicate(id: Long, keptId: Long): Boolean {
+        val deleted = database.withTransaction {
+            val missing = repository.getById(id) ?: return@withTransaction false
+            val kept = repository.getById(keptId) ?: return@withTransaction false
+            if (photos.forFlower(id).isNotEmpty() ||
+                missingPhotoDuplicates(listOf(missing, kept), emptySet(), ::hasReadableImage)[id] != keptId
+            ) return@withTransaction false
+            repository.delete(missing)
+            true
+        }
+        if (deleted) SyncScheduler.syncNow(getApplication())
+        return deleted
+    }
     internal val restore = galleryRestoreFor(EncryptedTokenStore(application).userId())
 
     init {
@@ -250,6 +283,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
          */
         private const val UNDO_WINDOW_MS = 60_000L
     }
+}
+
+private fun hasReadableImage(path: String): Boolean {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, options)
+    return options.outWidth > 0 && options.outHeight > 0
 }
 
 private val COMMENT_NOTIFICATION_TYPES = setOf("flower_commented", "comment_mention")

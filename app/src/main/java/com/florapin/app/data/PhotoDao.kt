@@ -16,6 +16,9 @@ interface PhotoDao {
     )
     fun observeForFlower(flowerLocalId: Long): Flow<List<PhotoEntity>>
 
+    @Query("SELECT DISTINCT flowerLocalId FROM flower_photos WHERE deletedAt IS NULL")
+    fun observeFlowerIdsWithPhotos(): Flow<List<Long>>
+
     @Query("SELECT * FROM flower_photos WHERE id = :id")
     suspend fun getById(id: Long): PhotoEntity?
 

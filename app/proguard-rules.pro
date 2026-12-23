@@ -16,6 +16,11 @@
 -keepclasseswithmembers,allowshrinking interface * {
     @retrofit2.http.* <methods>;
 }
+# Conserve toutes nos interfaces d'API Retrofit (évite que R8 ne supprime les
+# méthodes inutilisées dans une variante comme `preview`, où
+# CHECK_FOR_APP_UPDATES=false, puis ne remplace le check-cast par une
+# ClassCastException inconditionnelle).
+-keep interface com.florapin.app.network.api.** { *; }
 -dontwarn retrofit2.**
 
 # --- OkHttp / Okio (rules consumer fournies, on neutralise juste les warnings) ---

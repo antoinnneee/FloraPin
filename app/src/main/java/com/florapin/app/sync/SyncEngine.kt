@@ -325,6 +325,8 @@ class SyncEngine(
             imagePath = path ?: previousPath,
             remoteImageUrl = if (mediaPending && previousPath.isNotEmpty()) existing?.remoteImageUrl else dto.imageUrl,
             mediaPendingDownload = mediaPending,
+            remoteImageMissing = imageResult is ImageCacheResult.RemoteObjectMissing &&
+                previousPath.isBlank() && dto.photos.none { !it.isCover },
         )
         val localId = if (existing == null) {
             repository.insert(merged)

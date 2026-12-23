@@ -105,6 +105,12 @@ fun FullscreenPhotoViewer(
     ) {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        val savedGalleryText = stringResource(R.string.viewer_saved_gallery)
+        val saveFailedText = stringResource(R.string.viewer_save_failed)
+        val shareTitleText = stringResource(R.string.viewer_share_title)
+        val shareFailedText = stringResource(R.string.viewer_share_failed)
+        val coverUpdatedText = stringResource(R.string.viewer_cover_updated)
+        val photoDeletedText = stringResource(R.string.viewer_photo_deleted)
         val pagerState = rememberPagerState(
             initialPage = startIndex.coerceIn(0, models.size - 1),
             pageCount = { models.size },
@@ -172,7 +178,7 @@ fun FullscreenPhotoViewer(
             scope.launch {
                 val ok = savePhotoToGallery(context, currentModel, fileNameHint).isSuccess
                 busyAction = false
-                showToast(context.getString(if (ok) R.string.viewer_saved_gallery else R.string.viewer_save_failed))
+                showToast(if (ok) savedGalleryText else saveFailedText)
             }
         }
 
@@ -184,11 +190,11 @@ fun FullscreenPhotoViewer(
                     context = context,
                     model = currentModel,
                     nameHint = fileNameHint,
-                    chooserTitle = context.getString(R.string.viewer_share_title),
+                    chooserTitle = shareTitleText,
                 )
                 busyAction = false
                 if (result is PhotoActionResult.Error) {
-                    showToast(context.getString(R.string.viewer_share_failed))
+                    showToast(shareFailedText)
                 }
             }
         }
@@ -276,7 +282,7 @@ fun FullscreenPhotoViewer(
                     onShare = ::triggerShareIntent,
                     onMakeCover = {
                         if (onMakeCoverPhoto?.invoke(safePage) == true) {
-                            showToast(context.getString(R.string.viewer_cover_updated))
+                            showToast(coverUpdatedText)
                         }
                     },
                     onOpenDetails = { openSheet(ViewerSheetTab.DETAILS) },
@@ -374,10 +380,10 @@ fun FullscreenPhotoViewer(
                         deleteDialogOpen = false
                         val targetIndex = safePage
                         onDeletePhoto(targetIndex) {
-                            showToast(context.getString(R.string.viewer_photo_deleted), withUndo = true)
+                            showToast(photoDeletedText, withUndo = true)
                         }
                         if (toastMessage == null) {
-                            showToast(context.getString(R.string.viewer_photo_deleted), withUndo = onUndoDelete != null)
+                            showToast(photoDeletedText, withUndo = onUndoDelete != null)
                         }
                     },
                     onDismiss = { deleteDialogOpen = false },

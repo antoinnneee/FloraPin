@@ -1,5 +1,6 @@
 package com.florapin.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -124,6 +125,10 @@ data class FlowerEntity(
 
     /** Une nouvelle version de média reste à récupérer, même après le delta. */
     val mediaPendingDownload: Boolean = false,
+
+    /** Absence du média principal constatée sur le stockage distant (404/410). */
+    @ColumnInfo(defaultValue = "0")
+    val remoteImageMissing: Boolean = false,
 )
 
 /** État de synchronisation d'une fleur locale. */

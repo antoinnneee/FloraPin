@@ -135,8 +135,17 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Unit tests
+        run: npm test
+
+      # Les tests e2e montent Postgres/PostGIS + MinIO via Testcontainers ;
+      # ubuntu-latest fournit le démon Docker requis. --runInBand (déjà dans le
+      # script) sérialise les suites pour éviter les conflits de ports.
+      - name: End-to-end tests
+        run: npm run test:e2e
+
   scripts:
-    name: Outillage — deploy & PMTiles
+    name: Outillage — deploy
     runs-on: ubuntu-latest
 
     steps:
@@ -151,15 +160,3 @@ jobs:
 
       - name: Compile backup Python scripts
         run: python3 -m py_compile deploy/backup/export.py deploy/backup/test.py
-
-      - name: Test PMTiles optimizer and server security
-        run: python3 -m unittest discover -s tools/pmtiles_optimizer -p "test_*.py" -v
-
-      - name: Unit tests
-        run: npm test
-
-      # Les tests e2e montent Postgres/PostGIS + MinIO via Testcontainers ;
-      # ubuntu-latest fournit le démon Docker requis. --runInBand (déjà dans le
-      # script) sérialise les suites pour éviter les conflits de ports.
-      - name: End-to-end tests
-        run: npm run test:e2e

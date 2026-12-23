@@ -20,7 +20,10 @@ import okhttp3.Request
 sealed interface ImageCacheResult {
     data class Cached(val path: String) : ImageCacheResult
 
-    /** Ressource absente (404/410) ou illisible de façon permanente (clé E2EE absente/invalide). */
+    /** Objet distant absent (404/410 lors de la lecture du média). */
+    data object RemoteObjectMissing : ImageCacheResult
+
+    /** Média illisible ; ne prouve pas que l’objet a disparu. */
     data object PermanentlyUnavailable : ImageCacheResult
 
     /** Échec transitoire (réseau, 5xx, 403 d'URL présignée expirée…) : à retenter. */
@@ -97,7 +100,7 @@ class ImageCacher(
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext if (response.code == 404 || response.code == 410) {
-                        ImageCacheResult.PermanentlyUnavailable
+                        ImageCacheResult.RemoteObjectMissing
                     } else {
                         ImageCacheResult.TransientFailure
                     }

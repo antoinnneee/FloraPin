@@ -280,16 +280,14 @@ Un ami propose une espèce pour une fleur partagée ; le propriétaire arbitre.
 | DELETE  | `/flowers/:id/identification-requests`   | `204` — le propriétaire annule la demande |
 | GET     | `/identification-requests`               | Les fleurs « à identifier » qui me sont partagées (vue côté ami) |
 
-## Encyclopédie des espèces (`/species`) — NODE-125
+## Encyclopédie des espèces (`/species`) — retirée
 
-| Méthode | Chemin            | Description |
-|---------|-------------------|-------------|
-| GET     | `/species`        | Liste paginée du référentiel. Paramètres : `page` (≥ 1), `limit` (1..200) |
-| GET     | `/species/search` | Autocomplétion. Paramètres : `q` (requis), `limit` (1..50) |
-| GET     | `/species/:id`    | Fiche détaillée d'une espèce |
-
-`Species` = `{ id, scientificName, commonName, family, description, emoji }`.
-La liste paginée renvoie `{ items, total, page, limit }`.
+Les endpoints `/species`, `/species/search`, `/species/herbier` et `/species/:id`
+ont été retirés : le référentiel botanique (TAXREF v18, 34 490 espèces
+acceptées, France et outre-mer, noms français et locaux) est désormais embarqué
+et interrogé **100 % côté client** (Android et Desktop), sans fuite de la saisie
+vers le serveur. La colonne `flowers.species` (texte libre) est conservée pour
+compatibilité avec les données historiques non chiffrées.
 
 ## Notifications in-app (`/notifications`)
 

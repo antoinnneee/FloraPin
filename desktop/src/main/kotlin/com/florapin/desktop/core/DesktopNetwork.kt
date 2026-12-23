@@ -14,7 +14,6 @@ import com.florapin.app.network.api.NotificationsApi
 import com.florapin.app.network.api.PhotosApi
 import com.florapin.app.network.api.ReportsApi
 import com.florapin.app.network.api.SharesApi
-import com.florapin.app.network.api.SpeciesApi
 import com.florapin.app.network.auth.AuthInterceptor
 import com.florapin.app.network.auth.RetrofitTokenRefresher
 import com.florapin.app.network.auth.SessionManager
@@ -41,7 +40,6 @@ class CompanionApis(
     val feed: FeedApi,
     val friendships: FriendshipsApi,
     val groups: GroupsApi,
-    val species: SpeciesApi,
     val identification: IdentificationApi,
     val likes: LikesApi,
     val comments: CommentsApi,
@@ -123,7 +121,6 @@ object DesktopNetwork {
             feed = retrofit.create(FeedApi::class.java),
             friendships = retrofit.create(FriendshipsApi::class.java),
             groups = retrofit.create(GroupsApi::class.java),
-            species = retrofit.create(SpeciesApi::class.java),
             identification = retrofit.create(IdentificationApi::class.java),
             likes = retrofit.create(LikesApi::class.java),
             comments = retrofit.create(CommentsApi::class.java),

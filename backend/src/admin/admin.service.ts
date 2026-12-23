@@ -33,7 +33,6 @@ const MONITORED_TABLES = [
   'flower_comments',
   'flower_likes',
   'notifications',
-  'species',
   'species_proposals',
   'device_tokens',
   'client_logs',

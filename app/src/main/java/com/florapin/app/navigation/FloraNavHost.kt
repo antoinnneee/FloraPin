@@ -105,7 +105,7 @@ private object Routes {
     fun albumInvitation(groupId: String) = "album-invitation/$groupId"
     fun capture(albumId: Long? = null) =
         albumId?.let { "capture?albumId=$it" } ?: "capture"
-    fun speciesDetail(id: String) = "species/$id"
+    fun speciesDetail(id: String) = "species/${android.net.Uri.encode(id)}"
     fun friendProfile(userId: String) = "friend/$userId"
     fun identify(flowerId: String? = null) =
         flowerId?.let { "identify?flowerId=${Uri.encode(it)}" } ?: "identify"

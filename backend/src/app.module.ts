@@ -27,7 +27,6 @@ import { PushModule } from './push/push.module';
 import { ReportsModule } from './reports/reports.module';
 import { RetentionCleanupModule } from './retention/retention-cleanup.module';
 import { SharesModule } from './shares/shares.module';
-import { SpeciesModule } from './species/species.module';
 import { StorageCleanupModule } from './storage/storage-cleanup.module';
 import { SyncModule } from './sync/sync.module';
 import { UsersModule } from './users/users.module';
@@ -63,7 +62,6 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     UsersModule,
     FlowersModule,
-    SpeciesModule,
     AlbumsModule,
     GroupsModule,
     HealthModule,

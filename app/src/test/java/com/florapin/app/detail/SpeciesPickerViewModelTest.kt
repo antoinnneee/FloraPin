@@ -1,13 +1,14 @@
 package com.florapin.app.detail
 
-import com.florapin.app.network.api.SpeciesApi
-import com.florapin.app.network.dto.PaginatedSpeciesDto
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpeciesCatalog
+import com.florapin.app.species.LocalSpeciesMatch
+import java.io.BufferedReader
+import java.io.StringReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -18,87 +19,77 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private fun sp(name: String) = SpeciesDto(
-    id = "id-$name",
-    scientificName = name,
-    commonName = name,
-    family = "Rosaceae",
-)
-
-private class FakeSpeciesApi(private val results: List<SpeciesDto>) : SpeciesApi {
-    val queries = mutableListOf<String>()
-    override suspend fun list(page: Int?, limit: Int?) = PaginatedSpeciesDto()
-    override suspend fun search(query: String, limit: Int?): List<SpeciesDto> {
-        queries += query
-        return results
-    }
-    override suspend fun herbier(): com.florapin.app.network.dto.HerbierDto =
-        com.florapin.app.network.dto.HerbierDto()
-    override suspend fun get(id: String): SpeciesDto =
-        throw UnsupportedOperationException()
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpeciesPickerViewModelTest {
 
-    private val dispatcher = StandardTestDispatcher()
+    private val testDispatcher = StandardTestDispatcher()
+
+    private fun testCatalog(): LocalSpeciesCatalog = LocalSpeciesCatalog.parseReader(
+        BufferedReader(
+            StringReader(
+                """
+                #TAXREF-PLANTS v18
+                #f	Rosaceae	Papaveraceae
+                Rosa canina	Églantier	0	Rosier des chiens	🌹
+                Papaver rhoeas	Coquelicot	1	Ponceau	🌸
+                """.trimIndent(),
+            ),
+        ),
+    )
 
     @Before
-    fun setUp() = Dispatchers.setMain(dispatcher)
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+    }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     @Test
-    fun shortQuery_doesNotCallApi() = runTest {
-        val api = FakeSpeciesApi(listOf(sp("Rosa canina")))
-        val vm = SpeciesPickerViewModel(api)
-        val seen = mutableListOf<List<SpeciesDto>>()
-        val job = launch { vm.suggestions.toList(seen) }
+    fun shortQueryReturnsEmptySuggestions() = runTest {
+        val vm = SpeciesPickerViewModel(testDispatcher) { testCatalog() }
+        val emitted = mutableListOf<List<LocalSpeciesMatch>>()
+        val job = launch { vm.suggestions.collect { emitted.add(it) } }
 
         vm.onQueryChange("r")
+        advanceTimeBy(300)
         advanceUntilIdle()
 
-        assertTrue(api.queries.isEmpty())
-        assertEquals(emptyList<SpeciesDto>(), vm.suggestions.value)
+        assertTrue(emitted.last().isEmpty())
         job.cancel()
     }
 
     @Test
-    fun query_returnsDebouncedSuggestions() = runTest {
-        val api = FakeSpeciesApi(listOf(sp("Rosa canina")))
-        val vm = SpeciesPickerViewModel(api)
-        val seen = mutableListOf<List<SpeciesDto>>()
-        val job = launch { vm.suggestions.toList(seen) }
+    fun matchesAccentsAndAliasesLocally() = runTest {
+        val vm = SpeciesPickerViewModel(testDispatcher) { testCatalog() }
+        val emitted = mutableListOf<List<LocalSpeciesMatch>>()
+        val job = launch { vm.suggestions.collect { emitted.add(it) } }
 
-        vm.onQueryChange("rosa")
+        vm.onQueryChange("eglantier")
+        advanceTimeBy(200)
         advanceUntilIdle()
 
-        assertEquals(listOf("rosa"), api.queries)
-        assertEquals(1, vm.suggestions.value.size)
-        assertEquals("Rosa canina", vm.suggestions.value.first().scientificName)
-        job.cancel()
-    }
+        assertEquals(
+            listOf("Rosa canina"),
+            emitted.last().map { it.species.scientificName },
+        )
 
-    @Test
-    fun apiFailure_yieldsEmptySuggestions() = runTest {
-        val api = object : SpeciesApi {
-            override suspend fun list(page: Int?, limit: Int?) = PaginatedSpeciesDto()
-            override suspend fun search(query: String, limit: Int?): List<SpeciesDto> =
-                throw RuntimeException("réseau")
-            override suspend fun herbier(): com.florapin.app.network.dto.HerbierDto =
-                com.florapin.app.network.dto.HerbierDto()
-            override suspend fun get(id: String): SpeciesDto =
-                throw UnsupportedOperationException()
-        }
-        val vm = SpeciesPickerViewModel(api)
-        val seen = mutableListOf<List<SpeciesDto>>()
-        val job = launch { vm.suggestions.toList(seen) }
-
-        vm.onQueryChange("rosa")
+        vm.onQueryChange("ponceau")
+        advanceTimeBy(200)
         advanceUntilIdle()
 
-        assertEquals(emptyList<SpeciesDto>(), vm.suggestions.value)
+        assertEquals(
+            listOf("Papaver rhoeas"),
+            emitted.last().map { it.species.scientificName },
+        )
+        assertEquals("Ponceau", emitted.last().first().matchedAlias)
+
+        vm.clear()
+        advanceTimeBy(200)
+        advanceUntilIdle()
+        assertTrue(emitted.last().isEmpty())
         job.cancel()
     }
 }

@@ -8,10 +8,13 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.florapin.app.network.auth.EncryptedTokenStore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Planification de la synchronisation via WorkManager. */
 object SyncScheduler {
@@ -19,6 +22,8 @@ object SyncScheduler {
     private const val PERIODIC = "florapin-sync-periodic"
     private const val ONESHOT = "florapin-sync-now"
     private const val COMPRESSION = "florapin-image-compression"
+    private const val REFRESH_ENQUEUE_GRACE_MS = 5_000L
+    private const val REFRESH_MAX_WAIT_MS = 60_000L
 
     /** Clé d'entrée : forcer la passe même si la sync automatique est désactivée. */
     const val KEY_FORCE = "force"
@@ -91,4 +96,59 @@ object SyncScheduler {
             request,
         )
     }
+
+    /**
+     * Attend la fin de la passe unique en cours (ex. pull-to-refresh de la
+     * galerie), sans bloquer hors ligne, si la sync auto est coupée ou lors
+     * d'une remise en file d'attente (`Result.retry()`).
+     */
+    suspend fun awaitSyncNow(
+        context: Context,
+        maxWaitMs: Long = REFRESH_MAX_WAIT_MS,
+        enqueueGraceMs: Long = REFRESH_ENQUEUE_GRACE_MS,
+    ) {
+        if (!SyncPreferences(context).isEnabled()) return
+        if (EncryptedTokenStore(context).userId() == null) return
+        val connectivity = ConnectivityObserver(context)
+        if (!connectivity.isOnline()) return
+
+        val flow = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(ONESHOT)
+        // Phase 1 : attendre brièvement que WorkManager démarre le worker (ou finisse).
+        val startedOrDone = withTimeoutOrNull(enqueueGraceMs) {
+            flow.first { infos ->
+                val state = infos.firstOrNull()?.state
+                !shouldKeepWaitingForSync(
+                    state = state,
+                    sawRunning = false,
+                    offline = !connectivity.isOnline(),
+                ) || state == WorkInfo.State.RUNNING
+            }
+        } ?: return
+        if (startedOrDone.firstOrNull()?.state != WorkInfo.State.RUNNING) return
+
+        // Phase 2 : attendre la fin de la passe active (sort dès le retour en retry/backoff).
+        withTimeoutOrNull(maxWaitMs) {
+            flow.first { infos ->
+                !shouldKeepWaitingForSync(
+                    state = infos.firstOrNull()?.state,
+                    sawRunning = true,
+                    offline = !connectivity.isOnline(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Indique si le pull-to-refresh doit encore attendre la passe de sync unique.
+ * Sort immédiatement hors ligne ou lorsque le worker repasse en file (retry).
+ */
+internal fun shouldKeepWaitingForSync(
+    state: WorkInfo.State?,
+    sawRunning: Boolean,
+    offline: Boolean,
+): Boolean = when (state) {
+    WorkInfo.State.RUNNING -> true
+    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> !sawRunning && !offline
+    else -> false
 }

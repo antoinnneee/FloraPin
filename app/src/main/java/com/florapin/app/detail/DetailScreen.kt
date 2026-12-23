@@ -50,7 +50,7 @@ import com.florapin.app.identify.IdentificationRequestViewModel
 import com.florapin.app.likes.LikeState
 import com.florapin.app.likes.LikeViewModel
 import com.florapin.app.likes.LikersBottomSheet
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpecies
 import com.florapin.app.permission.AppPermission
 import com.florapin.app.permission.PermissionsScreen
 import com.florapin.app.permission.rememberMultiplePermissionsState
@@ -356,7 +356,7 @@ private fun DetailContent(
     proposalsVm: ReceivedProposalsViewModel,
     onSaveNotes: (String) -> Unit,
     onSaveLocation: (com.florapin.app.location.GeoPoint?) -> Unit,
-    onSaveClassification: (String, List<String>, SpeciesDto?) -> Unit,
+    onSaveClassification: (String, List<String>, LocalSpecies?) -> Unit,
     likeState: LikeState,
     onToggleLike: () -> Unit,
     onReact: (String) -> Unit,

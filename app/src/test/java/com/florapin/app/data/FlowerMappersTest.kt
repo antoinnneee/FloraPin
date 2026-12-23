@@ -223,6 +223,71 @@ class FlowerMappersTest {
     }
 
     @Test
+    fun applyTo_clearsSpeciesWhenExplicitOrDecryptedAndKeepsWhenLocked() {
+        val local = FlowerEntity(
+            id = 10,
+            imagePath = "/p.jpg",
+            createdAt = epoch,
+            species = "Rosa canina",
+            speciesId = "sp-1",
+            speciesScientificName = "Rosa canina",
+            speciesCommonName = "Églantier",
+        )
+        val base = FlowerDto(
+            id = "srv-7",
+            ownerId = "o",
+            imageUrl = "u",
+            takenAt = "2026-06-21T09:00:00Z",
+            notes = "",
+            visibility = "private",
+            createdAt = "2026-06-21T09:00:00Z",
+            updatedAt = "2026-06-21T10:00:00Z",
+        )
+
+        // v0 réponse serveur complète avec espèce effacée : purge les 4 champs.
+        val clearedPlain = base.copy(speciesExplicit = true).applyTo(local)
+        assertNull(clearedPlain.species)
+        assertNull(clearedPlain.speciesId)
+        assertNull(clearedPlain.speciesScientificName)
+        assertNull(clearedPlain.speciesCommonName)
+
+        // v1 verrouillée : conserve tout même si speciesExplicit = true.
+        val locked = base.copy(encryptionVersion = 1, speciesExplicit = true).applyTo(local)
+        assertEquals("Rosa canina", locked.species)
+        assertEquals("sp-1", locked.speciesId)
+        assertEquals("Rosa canina", locked.speciesScientificName)
+        assertEquals("Églantier", locked.speciesCommonName)
+
+        // v1 déchiffrée avec species = null : purge les 4 champs.
+        val clearedE2ee = base.copy(encryptionVersion = 1, metadataDecrypted = true).applyTo(local)
+        assertNull(clearedE2ee.species)
+        assertNull(clearedE2ee.speciesId)
+        assertNull(clearedE2ee.speciesScientificName)
+        assertNull(clearedE2ee.speciesCommonName)
+
+        // v1 déchiffrée avec espèce inchangée : conserve le cache référentiel local.
+        val unchangedE2ee = base.copy(
+            encryptionVersion = 1,
+            metadataDecrypted = true,
+            species = "Rosa canina",
+        ).applyTo(local)
+        assertEquals("Rosa canina", unchangedE2ee.species)
+        assertEquals("sp-1", unchangedE2ee.speciesId)
+        assertEquals("Églantier", unchangedE2ee.speciesCommonName)
+
+        // v1 déchiffrée avec nouvelle espèce : purge l'ancien cache référentiel obsolète.
+        val renamedE2ee = base.copy(
+            encryptionVersion = 1,
+            metadataDecrypted = true,
+            species = "Bellis perennis",
+        ).applyTo(local)
+        assertEquals("Bellis perennis", renamedE2ee.species)
+        assertNull(renamedE2ee.speciesId)
+        assertNull(renamedE2ee.speciesScientificName)
+        assertNull(renamedE2ee.speciesCommonName)
+    }
+
+    @Test
     fun toEntity_withoutSpeciesReferenceLeavesCacheNull() {
         val entity = FlowerDto(
             id = "srv-6",

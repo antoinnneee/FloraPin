@@ -115,6 +115,8 @@ data class FlowerDto(
     val wrappedGpsKey: String? = null,
     /** Indicateur local uniquement. Une liste déchiffrée vide est une suppression. */
     @Transient val metadataDecrypted: Boolean = false,
+    /** Indicateur local : vrai pour une réponse serveur complète où null efface l'espèce. */
+    @Transient val speciesExplicit: Boolean = false,
     /** Seulement pour le delta du propriétaire. */
     val clientId: String? = null,
 )

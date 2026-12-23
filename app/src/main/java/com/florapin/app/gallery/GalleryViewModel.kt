@@ -17,6 +17,7 @@ import com.florapin.app.sync.galleryRestoreFor
 import com.florapin.app.util.formatMonthLabel
 import com.florapin.app.util.monthKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -238,7 +239,11 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 // No-op si la sync auto est désactivée (device-first) : n'exige
                 // jamais le réseau.
                 SyncScheduler.syncNow(getApplication())
-                loadBadges()
+                coroutineScope {
+                    val badgesJob = launch { loadBadges() }
+                    SyncScheduler.awaitSyncNow(getApplication())
+                    badgesJob.join()
+                }
             } finally {
                 _isRefreshing.value = false
             }

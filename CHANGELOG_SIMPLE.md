@@ -19,6 +19,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 ## En préparation
 
 ### Nouveau
+- L’autocomplétion des plantes intègre désormais plus de 34 000 espèces (France et outre-mer, noms français et locaux) directement dans l’application, disponible instantanément hors ligne et sans envoyer ce que vous tapez au serveur ; la saisie libre reste possible pour tous vos noms locaux.
 - Vous pouvez désormais corriger, ajouter ou retirer manuellement la localisation GPS d’une fleur depuis sa fiche détail (saisie ou collage de coordonnées, position actuelle ou suppression).
 
 ### Amélioré
@@ -28,6 +29,8 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - Le visionneur de photo plein écran permet désormais de masquer les contrôles d’un simple appui pour admirer la photo sans distraction, d’afficher les commentaires et les infos dans un panneau en bas tout en gardant la photo visible, de télécharger ou partager une photo directement vers une autre application, et de supprimer une seule photo d’un groupe avec possibilité d’annuler.
 
 ### Réparé
+- Lorsque vous retirez ou changez l’espèce d’une fleur depuis un autre appareil, la modification est désormais correctement répercutée sur Android.
+- Dans la galerie, l’indicateur de récupération des photos reste affiché lorsqu’une synchronisation reprend après une coupure partielle, et le glisser-pour-actualiser attend désormais la fin de la synchronisation.
 - Les photos indisponibles ne laissent plus de carte blanche. Si une fiche semble en double, vous pouvez la vérifier avant de la supprimer.
 - Dans la version Preview, l’application ne se ferme plus après avoir validé l’écran « Comment partages-tu ? » lors du premier lancement.
 - Sur Android, l’amélioration photo utilise moins de mémoire sur les téléphones modestes, les liens vers les conditions d’utilisation et la politique de confidentialité ne provoquent plus de plantage sans navigateur, et deux libellés retrouvent leurs accents.

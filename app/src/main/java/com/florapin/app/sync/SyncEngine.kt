@@ -296,7 +296,7 @@ class SyncEngine(
         val existing = repository.findByServerId(raw.id)
         if (existing != null && existing.syncState != SyncState.SYNCED.name) return
         existing?.registerLocalKeys()
-        val dto = FlowerCryptoMapper.decryptFlower(raw, keyPair)
+        val dto = FlowerCryptoMapper.decryptFlower(raw, keyPair).copy(speciesExplicit = true)
         val previousPath = existing?.imagePath.orEmpty()
         val missingE2eeKey = dto.encryptionVersion == 1 &&
             MediaKeyRegistry.contentKeyForFlower(dto.id) == null

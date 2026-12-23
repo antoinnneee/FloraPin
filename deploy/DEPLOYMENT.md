@@ -196,7 +196,8 @@ sudo journalctl -u florapin-tls-renew.service
 ```
 
 Pour vérifier le quota, effectuer quelques requêtes sans effet de bord depuis
-deux adresses source distinctes. Sur `GET /api/v1/species`, comparer les en-têtes
+deux adresses source distinctes. Sur `GET /api/v1/health` (ou un endpoint
+public équivalent), comparer les en-têtes
 `X-RateLimit-Remaining`. Une requête répétée depuis la même adresse avec un
 `X-Forwarded-For` arbitraire doit débiter le même compteur. Comparer les sources
 au journal `/var/log/nginx/florapin_access.log` et vérifier que `8088` écoute

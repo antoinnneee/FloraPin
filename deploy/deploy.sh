@@ -287,13 +287,6 @@ if ! { remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f d
     exit 1
 fi
 echo "✅ Schéma à jour (colonnes/tables manquantes ajoutées si besoin)."
-# Recharge le catalogue d'espèces (idempotent) — non bloquant. Même précaution (cp).
-if remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml cp '$REMOTE_DIR/backend/db/seed-species.sql' db:/tmp/seed-species.sql" >/dev/null 2>&1 \
-    && remote_sudo "cd '$REMOTE_DIR/deploy' && sudo -S -p '' docker compose -f docker-compose.yml exec -T db sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -f /tmp/seed-species.sql'" >/dev/null 2>&1; then
-    echo "✅ Catalogue d'espèces rechargé (seed idempotent)."
-else
-    echo "ℹ️  Seed d'espèces non rejoué (non bloquant)."
-fi
 
 # --- (Re)build de l'image API + (re)démarrage de la stack ---
 # `up -d --build` reconstruit l'image API (npm ci + nest build dans le Dockerfile)

@@ -44,7 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.MyIdentificationRequestDto
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpeciesMatch
 import com.florapin.app.network.dto.previewPhotoUrls
 import com.florapin.desktop.app.AppModel
 import com.florapin.desktop.ui.AsyncPhoto
@@ -138,17 +138,16 @@ private fun ColumnHeader(title: String, subtitle: String) {
 @Composable
 private fun ProposeCard(model: AppModel, flower: FlowerDto) {
     var species by remember(flower.id) { mutableStateOf("") }
-    var suggestions by remember(flower.id) { mutableStateOf<List<SpeciesDto>>(emptyList()) }
+    var suggestions by remember(flower.id) { mutableStateOf<List<LocalSpeciesMatch>>(emptyList()) }
     var menuOpen by remember(flower.id) { mutableStateOf(false) }
 
-    // Autocomplétion différée : sans ce délai, chaque frappe déclencherait une
-    // requête, pour un résultat qui change à peine.
+    // Autocomplétion locale instantanée (catalogue TAXREF v18 embarqué).
     LaunchedEffect(species) {
-        if (species.length < 2) {
+        if (species.trim().length < 2) {
             suggestions = emptyList()
             menuOpen = false
         } else {
-            delay(250)
+            delay(80)
             suggestions = model.searchSpecies(species)
             menuOpen = suggestions.isNotEmpty()
         }
@@ -195,20 +194,33 @@ private fun ProposeCard(model: AppModel, flower: FlowerDto) {
                         // saisie s'interrompt à chaque suggestion.
                         properties = androidx.compose.ui.window.PopupProperties(focusable = false),
                     ) {
-                        suggestions.forEach { suggestion ->
+                        suggestions.forEach { match ->
+                            val suggestion = match.species
+                            val primary = suggestion.commonName.ifBlank { suggestion.scientificName }
+                            val subtitle = listOfNotNull(
+                                suggestion.scientificName,
+                                suggestion.family.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
                             DropdownMenuItem(
                                 text = {
                                     Column {
-                                        Text(suggestion.commonName)
+                                        Text("${suggestion.emoji ?: "🌸"} $primary")
                                         Text(
-                                            text = suggestion.scientificName,
+                                            text = subtitle,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
+                                        if (!match.matchedAlias.isNullOrBlank()) {
+                                            Text(
+                                                text = "Aussi appelé : ${match.matchedAlias}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 },
                                 onClick = {
-                                    species = suggestion.commonName
+                                    species = primary
                                     menuOpen = false
                                 },
                             )

@@ -135,7 +135,6 @@ fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest
                 visibility = visibility,
                 feedIncludeGps = feedIncludeGps,
                 clearGps = if (explicitClearGps) true else null,
-                speciesId = speciesId,
                 encryptionVersion = 1,
                 encryptedPayload = encryptedPayload,
                 encryptedGps = encryptedGps,
@@ -152,7 +151,6 @@ fun FlowerEntity.toUpdateRequest(keyPair: IdentityKeyPair?): UpdateFlowerRequest
         accuracyM = if (!explicitClearGps && latitude != null && longitude != null) accuracyMeters?.toDouble() else null,
         clearGps = if (explicitClearGps) true else null,
         species = species,
-        speciesId = speciesId,
         tags = tags,
     )
 }
@@ -179,6 +177,33 @@ fun FlowerEntity.registerLocalKeys() {
  */
 fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity {
     val metadataAvailable = encryptionVersion == 0 || metadataDecrypted
+    val replaceSpecies = if (encryptionVersion == 0) speciesExplicit else metadataDecrypted
+    val nextSpecies = when {
+        replaceSpecies -> species
+        else -> species ?: local.species
+    }
+    val keepLocalSpeciesCache =
+        encryptionVersion > 0 &&
+            metadataDecrypted &&
+            species != null &&
+            species == local.species &&
+            speciesId == null &&
+            speciesRef == null
+    val nextSpeciesId = when {
+        !replaceSpecies -> speciesId ?: local.speciesId
+        keepLocalSpeciesCache -> local.speciesId
+        else -> speciesId
+    }
+    val nextSpeciesScientificName = when {
+        !replaceSpecies -> speciesRef?.scientificName ?: local.speciesScientificName
+        keepLocalSpeciesCache -> local.speciesScientificName
+        else -> speciesRef?.scientificName
+    }
+    val nextSpeciesCommonName = when {
+        !replaceSpecies -> speciesRef?.commonName ?: local.speciesCommonName
+        keepLocalSpeciesCache -> local.speciesCommonName
+        else -> speciesRef?.commonName
+    }
     val registryContentKey = MediaKeyRegistry.contentKeyB64ForFlower(id)
     val registryGpsKey = MediaKeyRegistry.gpsKeyForFlower(id)?.let { CryptoEngine.encodeBase64(it) }
     return local.copy(
@@ -191,10 +216,10 @@ fun FlowerDto.applyTo(local: FlowerEntity): FlowerEntity {
         syncState = SyncState.SYNCED.name,
         remoteImageUrl = imageUrl,
         remoteThumbnailUrl = thumbnailUrl,
-        species = species ?: local.species,
-        speciesId = speciesId ?: local.speciesId,
-        speciesScientificName = speciesRef?.scientificName ?: local.speciesScientificName,
-        speciesCommonName = speciesRef?.commonName ?: local.speciesCommonName,
+        species = nextSpecies,
+        speciesId = nextSpeciesId,
+        speciesScientificName = nextSpeciesScientificName,
+        speciesCommonName = nextSpeciesCommonName,
         tags = if (metadataAvailable) tags else local.tags,
         visibility = visibility,
         feedIncludeGps = feedIncludeGps,

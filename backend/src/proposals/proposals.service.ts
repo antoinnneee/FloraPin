@@ -10,7 +10,6 @@ import { In, Repository } from 'typeorm';
 import { Flower } from '../flowers/flower.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SharesService } from '../shares/shares.service';
-import { SpeciesService } from '../species/species.service';
 import { UsersService } from '../users/users.service';
 import { ProposalStatus, SpeciesProposal } from './species-proposal.entity';
 
@@ -45,7 +44,6 @@ export class ProposalsService {
     private readonly flowers: Repository<Flower>,
     private readonly shares: SharesService,
     private readonly notifications: NotificationsService,
-    private readonly species: SpeciesService,
     private readonly users: UsersService,
   ) {}
 
@@ -233,17 +231,8 @@ export class ProposalsService {
         flower.encryptedPayload = encryptedPayload;
       }
       flower.species = null;
-      flower.speciesId = null;
     } else {
-      // Normalisation vers le référentiel (NODE-127) : la fleur reçoit species_id
-      // et son texte libre adopte le nom scientifique canonique de la fiche.
-      const resolved = await this.species.resolveOrCreateByName(proposal.species);
-      if (resolved) {
-        flower.species = resolved.scientificName;
-        flower.speciesId = resolved.id;
-      } else {
-        flower.species = proposal.species;
-      }
+      flower.species = proposal.species;
     }
     // L'identification est trouvée : la demande collaborative est close (NODE-133).
     flower.needsIdentification = false;

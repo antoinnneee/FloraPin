@@ -692,7 +692,7 @@ class SyncEngineTest {
     }
 
     @Test
-    fun push_updateCarriesSpeciesAndSpeciesId() = runBlocking {
+    fun push_updateCarriesSpeciesAndOmitsSpeciesId() = runBlocking {
         val dao = FakeDao()
         val repo = FlowerRepository(dao)
         dao.insert(
@@ -721,7 +721,7 @@ class SyncEngineTest {
 
         val body = flowersApi.lastUpdateBody!!
         assertEquals("Rosa canina", body.species)
-        assertEquals("sp-1", body.speciesId)
+        assertNull(body.speciesId)
         assertEquals(listOf("jardin"), body.tags)
     }
 

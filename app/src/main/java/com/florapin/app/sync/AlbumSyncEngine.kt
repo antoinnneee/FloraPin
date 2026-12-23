@@ -139,6 +139,7 @@ class AlbumSyncEngine(
             }
             dto.flowers.forEach { rawRemoteFlower ->
                 val remoteFlower = FlowerCryptoMapper.decryptFlower(rawRemoteFlower, keyPair)
+                    .copy(speciesExplicit = true)
                 val localFlower = flowers.findByServerId(remoteFlower.id)
                 when {
                     localFlower == null -> {

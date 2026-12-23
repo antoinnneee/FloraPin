@@ -9,8 +9,6 @@ import { randomUUID } from 'crypto';
 import { Flower } from '../flowers/flower.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { SharesService } from '../shares/shares.service';
-import { Species } from '../species/species.entity';
-import { SpeciesService } from '../species/species.service';
 import { UsersService } from '../users/users.service';
 import { SpeciesProposal } from './species-proposal.entity';
 import { ProposalsService } from './proposals.service';
@@ -112,22 +110,6 @@ describe('ProposalsService', () => {
           },
         },
         {
-          provide: SpeciesService,
-          useValue: {
-            // Rattachement simulé : le texte devient une fiche au nom
-            // scientifique identique (NODE-127).
-            resolveOrCreateByName: async (name: string): Promise<Species> =>
-              ({
-                id: `sp-${name}`,
-                scientificName: name,
-                commonName: '',
-                family: '',
-                description: '',
-                emoji: null,
-              }) as Species,
-          },
-        },
-        {
           provide: UsersService,
           // Résolution simulée du nom d'affichage : « Nom <id> ».
           useValue: {
@@ -215,8 +197,7 @@ describe('ProposalsService', () => {
 
     const updated = flowerRepo.store.get(FLOWER)!;
     expect(updated.species).toBe('Rosa canina');
-    // Normalisation vers le référentiel (NODE-127) : species_id renseigné.
-    expect(updated.speciesId).toBe('sp-Rosa canina');
+    expect(updated.species).toBe('Rosa canina');
     expect(notified).toContainEqual({
       userId: FRIEND,
       type: 'species_confirmed',

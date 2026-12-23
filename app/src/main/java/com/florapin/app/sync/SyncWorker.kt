@@ -24,6 +24,16 @@ internal fun galleryRestoreFor(account: String?) = activeRestore.map { current -
 }
 
 /**
+ * Vrai tant qu'une première récupération est en cours (`lastSyncCursor == null`)
+ * ou qu'une relance doit encore télécharger des médias marqués en attente après
+ * une coupure partielle.
+ */
+internal fun isRestoringGallery(
+    lastSyncCursor: String?,
+    pendingDownloadsCount: Int,
+): Boolean = lastSyncCursor == null || pendingDownloadsCount > 0
+
+/**
  * Worker de synchronisation : compresse en best-effort les captures locales
  * restantes puis lance [SyncEngine]. Ne fait rien si l'utilisateur n'est pas
  * connecté.
@@ -74,14 +84,21 @@ class SyncWorker(
                 ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
                 ?.let(status::seedLastSuccessIfMissing)
         }
-        val restoring = PrefsLastSyncStore(applicationContext).get() == null
+        val flowerRepo = FlowerRepository.from(applicationContext)
+        val pendingDownloadsCount = flowerRepo.pendingDownloads().size
+        val restoring = isRestoringGallery(
+            lastSyncCursor = PrefsLastSyncStore(applicationContext).get(),
+            pendingDownloadsCount = pendingDownloadsCount,
+        )
         status.markRunning()
         try {
-            if (restoring) activeRestore.value = scheduledAccount to GalleryRestore()
+            if (restoring) {
+                activeRestore.value = scheduledAccount to GalleryRestore(total = pendingDownloadsCount)
+            }
             SyncEngineFactory.create(applicationContext, tokenStore).sync { processed, total ->
                 if (restoring) activeRestore.value = scheduledAccount to GalleryRestore(processed, total)
             }
-            if (FlowerRepository.from(applicationContext).pendingDownloads().isNotEmpty()) {
+            if (flowerRepo.pendingDownloads().isNotEmpty()) {
                 throw IncompleteMediaDownloadException("Téléchargements de photos incomplets")
             }
             status.markSuccess()

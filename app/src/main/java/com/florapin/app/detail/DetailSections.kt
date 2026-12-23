@@ -44,7 +44,7 @@ import com.florapin.app.identify.IdentificationRequestViewModel
 import com.florapin.app.likes.LikeButton
 import com.florapin.app.likes.LikeState
 import com.florapin.app.location.GeoPoint
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpecies
 import com.florapin.app.ui.components.BotanicalIcon
 import java.util.Locale
 
@@ -167,7 +167,7 @@ internal fun ObservationOverview(
     onOpenSpecies: (String) -> Unit,
     onManagePhotos: () -> Unit,
     proposalsVm: ReceivedProposalsViewModel,
-    onSaveClassification: (String, List<String>, SpeciesDto?) -> Unit,
+    onSaveClassification: (String, List<String>, LocalSpecies?) -> Unit,
     onEditLocation: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {

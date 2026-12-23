@@ -16,7 +16,8 @@ import com.florapin.app.network.dto.FlowerDto
 import com.florapin.app.network.dto.MyIdentificationRequestDto
 import com.florapin.app.network.dto.ProposeSpeciesRequest
 import com.florapin.app.network.dto.SetAlbumCoverRequest
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpeciesCatalog
+import com.florapin.app.species.LocalSpeciesMatch
 import com.florapin.app.network.dto.UpdateAlbumRequest
 import com.florapin.app.network.dto.UpdateFlowerRequest
 import com.florapin.app.network.dto.UserDto
@@ -472,11 +473,18 @@ class AppModel(private val scope: CoroutineScope) {
         myIdentificationRequests = decryptMyRequests(apis.identification.listMyRequests())
     }
 
-    suspend fun searchSpecies(term: String): List<SpeciesDto> =
-        if (term.trim().length < 2) {
+    suspend fun searchSpecies(term: String): List<LocalSpeciesMatch> =
+        if (term.trim().length < LocalSpeciesCatalog.MIN_QUERY_LENGTH) {
             emptyList()
         } else {
-            runCatching { apis.species.search(term.trim(), limit = 8) }.getOrDefault(emptyList())
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    LocalSpeciesCatalog.loadFromProvider {
+                        AppModel::class.java.getResourceAsStream("/${LocalSpeciesCatalog.ASSET_FILE_NAME}")
+                            ?: error("Ressource TAXREF introuvable : ${LocalSpeciesCatalog.ASSET_FILE_NAME}")
+                    }.searchMatches(term.trim(), limit = 8)
+                }.getOrDefault(emptyList())
+            }
         }
 
     // ── Chiffrement E2EE helpers ───────────────────────────────────────────

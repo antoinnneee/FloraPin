@@ -36,6 +36,7 @@ val sharedSourceDirs = listOf(
     "../app/src/main/java/com/florapin/app/network/dto",
     "../app/src/main/java/com/florapin/app/network/api",
     "../app/src/main/java/com/florapin/app/network/auth",
+    "../app/src/main/java/com/florapin/app/species",
     "../app/src/main/java/com/florapin/app/ui/theme",
 )
 
@@ -85,7 +86,13 @@ val generateConfigProperties by tasks.registering {
     }
 }
 
+val copyTaxrefSpeciesAsset by tasks.registering(Copy::class) {
+    from("../app/src/main/assets/taxref-plants-v18.tsv.gz")
+    into(layout.buildDirectory.dir("generated/florapinSpecies"))
+}
+
 sourceSets["main"].resources.srcDir(generateConfigProperties)
+sourceSets["main"].resources.srcDir(copyTaxrefSpeciesAsset)
 
 dependencies {
     implementation(compose.desktop.currentOs)

@@ -118,7 +118,7 @@ object FlowerCryptoMapper {
 
         return dto.copy(
             notes = meta?.notes ?: dto.notes,
-            species = meta?.species ?: dto.species,
+            species = if (meta != null) meta.species else dto.species,
             tags = meta?.tags ?: dto.tags,
             metadataDecrypted = meta != null,
             latitude = gps?.latitude ?: dto.latitude,

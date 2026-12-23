@@ -18,7 +18,6 @@ import com.florapin.app.network.api.NotificationsApi
 import com.florapin.app.network.api.PhotosApi
 import com.florapin.app.network.api.ReportsApi
 import com.florapin.app.network.api.SharesApi
-import com.florapin.app.network.api.SpeciesApi
 import com.florapin.app.network.api.SyncApi
 import com.florapin.app.network.auth.AuthInterceptor
 import com.florapin.app.network.auth.RetrofitTokenRefresher
@@ -44,7 +43,6 @@ class FloraApis(
     val albums: AlbumsApi,
     val groups: GroupsApi,
     val photos: PhotosApi,
-    val species: SpeciesApi,
     val identification: IdentificationApi,
     val feed: FeedApi,
     val likes: LikesApi,
@@ -96,7 +94,6 @@ object NetworkModule {
         albums = retrofit.create(AlbumsApi::class.java),
         groups = retrofit.create(GroupsApi::class.java),
         photos = retrofit.create(PhotosApi::class.java),
-        species = retrofit.create(SpeciesApi::class.java),
         identification = retrofit.create(IdentificationApi::class.java),
         feed = retrofit.create(FeedApi::class.java),
         likes = retrofit.create(LikesApi::class.java),

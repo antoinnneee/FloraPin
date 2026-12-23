@@ -154,7 +154,7 @@ export class FriendProfileService {
 
     const common = new Map<string, string>(); // clé normalisée -> libellé affiché
     for (const f of visible) {
-      const label = f.speciesRef?.scientificName ?? f.species;
+      const label = f.species;
       const key = normalizeSpecies(label);
       if (key && mine.has(key) && !common.has(key)) {
         common.set(key, (label as string).trim());

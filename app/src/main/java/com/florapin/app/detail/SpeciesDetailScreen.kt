@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,17 +29,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.foundation.layout.aspectRatio
 import coil.compose.AsyncImage
 import com.florapin.app.R
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.imageModel
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpecies
 import com.florapin.app.ui.components.BotanicalIcon
 
 /**
- * Fiche d'une espèce (NODE-151) : nom scientifique + commun + famille +
- * description, et la grille « mes fleurs de cette espèce » (filtre local).
+ * Fiche d'une espèce (100 % locale, catalogue TAXREF v18) : nom scientifique +
+ * commun + famille + alias locaux, et la grille « mes fleurs de cette espèce ».
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +89,7 @@ fun SpeciesDetailScreen(
 
 @Composable
 private fun SpeciesContent(
-    species: SpeciesDto,
+    species: LocalSpecies,
     flowers: List<FlowerEntity>,
     onFlowerClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -104,14 +104,28 @@ private fun SpeciesContent(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(species.commonName, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "Famille : ${species.family}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = species.commonName.ifBlank { species.scientificName },
+                    style = MaterialTheme.typography.headlineSmall,
                 )
-                if (species.description.isNotBlank()) {
-                    Text(species.description, style = MaterialTheme.typography.bodyMedium)
+                if (species.family.isNotBlank()) {
+                    Text(
+                        text = "Famille : ${species.family}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
+                if (species.aliases.isNotEmpty()) {
+                    Text(
+                        text = "Autres noms : ${species.aliases.take(6).joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "Source : TAXREF v18.0 (PatriNat / MNHN, Licence Ouverte 2.0)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(
                     text = "🌼 Mes fleurs de cette espèce (${flowers.size})",
                     style = MaterialTheme.typography.titleMedium,
@@ -119,8 +133,9 @@ private fun SpeciesContent(
                 )
                 if (flowers.isEmpty()) {
                     Text(
-                        text = "Aucune fleur pour le moment.",
+                        text = "Aucune fleur enregistrée pour cette espèce.",
                         style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
             }
@@ -128,7 +143,7 @@ private fun SpeciesContent(
         items(flowers, key = { it.id }) { flower ->
             AsyncImage(
                 model = flower.imageModel(),
-                contentDescription = "Fleur",
+                contentDescription = flower.species ?: species.scientificName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .aspectRatio(1f)
@@ -147,7 +162,8 @@ private fun Centered(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(innerPadding),
+            .padding(innerPadding)
+            .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

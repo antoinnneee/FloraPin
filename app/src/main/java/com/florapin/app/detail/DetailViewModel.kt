@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
 import com.florapin.app.location.GeoPoint
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpecies
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,7 +56,7 @@ class DetailViewModel(application: Application) : AndroidViewModel(application) 
     fun saveClassification(
         species: String,
         tags: List<String>,
-        selected: SpeciesDto?,
+        selected: LocalSpecies?,
     ) {
         val current = flower.value ?: return
         viewModelScope.launch {

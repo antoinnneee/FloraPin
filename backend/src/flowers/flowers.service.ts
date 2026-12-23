@@ -15,7 +15,6 @@ import {
   Reaction,
 } from '../likes/flower-like.entity';
 import { FlowerComment } from '../comments/flower-comment.entity';
-import { SpeciesService } from '../species/species.service';
 import { StorageService, PresignedUpload } from '../storage/storage.service';
 import { validateClientImageVariants } from '../storage/client-image-variants';
 import { encodeWebp } from '../storage/image-processing';
@@ -50,10 +49,6 @@ export interface FlowerResponse {
   /** Demande d'identification collaborative en cours (NODE-133). */
   needsIdentification: boolean;
   species: string | null;
-  /** FK vers le référentiel d'espèces (NODE-124), null si non rapprochée. */
-  speciesId: string | null;
-  /** Espèce résolue depuis le référentiel (NODE-125), null si non rapprochée. */
-  speciesRef: { id: string; scientificName: string; commonName: string } | null;
   tags: string[];
   photos: PhotoResponse[];
   /** Nombre total de réactions reçues, tous types confondus (NODE-139). */
@@ -103,28 +98,8 @@ export class FlowersService {
     @InjectRepository(FlowerComment)
     private readonly comments: Repository<FlowerComment>,
     private readonly storage: StorageService,
-    private readonly species: SpeciesService,
     @Optional() private readonly crypto?: CryptoService,
   ) {}
-
-  /**
-   * Rattache une espèce saisie en TEXTE LIBRE au référentiel.
-   *
-   * Sans ça, `species_id` ne se remplissait que par deux chemins :
-   * l'autocomplétion (le client envoie `speciesId`) et l'acceptation d'une
-   * proposition d'ami. Une espèce tapée au clavier restait sans rattachement, et
-   * la fleur n'apparaissait donc pas dans l'herbier — `SpeciesService.herbierFor`
-   * joignant sur `species_id`. Le rattrapage vivait dans `db/schema.sql`, rejoué
-   * au déploiement : l'herbier ne devenait juste qu'à la mise en production
-   * suivante.
-   *
-   * Renvoie `null` pour un texte vide (l'utilisateur efface l'espèce), ce qui
-   * détache proprement la fleur du référentiel.
-   */
-  private async resolveSpeciesId(species: string): Promise<string | null> {
-    const resolved = await this.species.resolveOrCreateByName(species);
-    return resolved?.id ?? null;
-  }
 
   /**
    * Crée la fleur (métadonnées + GPS) et renvoie une URL présignée pour
@@ -152,7 +127,6 @@ export class FlowersService {
     if (clientId) {
       const existing = await this.flowers.findOne({
         where: { ownerId, clientId },
-        relations: { speciesRef: true },
         withDeleted: true,
       });
       if (existing) {
@@ -182,10 +156,6 @@ export class FlowersService {
       visibility: dto.visibility ?? 'private',
       feedIncludeGps: dto.feedIncludeGps ?? true,
       species: isE2ee ? null : (dto.species ?? null),
-      // `CreateFlowerDto` ne porte pas de `speciesId` : à la création (dont le
-      // push de sync), l'espèce n'existe qu'en texte libre. On la rattache ici.
-      speciesId:
-        !isE2ee && dto.species ? await this.resolveSpeciesId(dto.species) : null,
       tags: isE2ee ? [] : (dto.tags ?? []),
       encryptionVersion: isE2ee ? 1 : 0,
       encryptedPayload: isE2ee ? (dto.encryptedPayload ?? null) : null,
@@ -203,7 +173,6 @@ export class FlowersService {
       if (clientId && pgCode === '23505') {
         const existing = await this.flowers.findOne({
           where: { ownerId, clientId },
-          relations: { speciesRef: true },
           withDeleted: true,
         });
         if (existing) {
@@ -269,7 +238,6 @@ export class FlowersService {
   async getById(ownerId: string, id: string): Promise<FlowerResponse> {
     const flower = await this.flowers.findOne({
       where: { id, ownerId },
-      relations: { speciesRef: true },
     });
     if (!flower) {
       throw new NotFoundException('Fleur introuvable.');
@@ -289,7 +257,6 @@ export class FlowersService {
   ): Promise<FlowerResponse> {
     const flower = await this.flowers.findOne({
       where: { id, ownerId },
-      relations: { speciesRef: true },
     });
     if (!flower) {
       throw new NotFoundException('Fleur introuvable.');
@@ -356,7 +323,6 @@ export class FlowersService {
   ): Promise<FlowerResponse[]> {
     const qb = this.flowers
       .createQueryBuilder('flower')
-      .leftJoinAndSelect('flower.speciesRef', 'speciesRef')
       .where('flower.ownerId = :ownerId', { ownerId })
       .orderBy('flower.takenAt', 'DESC');
     if (filters.species) {
@@ -378,7 +344,6 @@ export class FlowersService {
   ): Promise<FlowerResponse> {
     const flower = await this.flowers.findOne({
       where: { id, ownerId },
-      relations: { speciesRef: true },
     });
     if (!flower) {
       throw new NotFoundException('Fleur introuvable.');
@@ -395,8 +360,6 @@ export class FlowersService {
       flower.encryptionVersion = 1;
       flower.notes = '';
       flower.species = null;
-      flower.speciesId = null;
-      flower.speciesRef = null;
       flower.tags = [];
       flower.location = null;
       flower.accuracyM = null;
@@ -450,36 +413,9 @@ export class FlowersService {
         const trimmed = dto.species.trim();
         flower.species = trimmed || null;
       }
-      // Rattachement au référentiel (NODE-128) : le propriétaire pose species_id
-      // via le sélecteur. On recharge la relation pour exposer l'espèce résolue.
-      if (dto.speciesId !== undefined) {
-        const ref = await this.species.findById(dto.speciesId);
-        if (!ref) {
-          throw new NotFoundException('Espèce introuvable.');
-        }
-        flower.speciesId = ref.id;
-        flower.speciesRef = null;
-      } else if (dto.species !== undefined) {
-        // Texte libre sans sélection : on résout nous-mêmes (et on efface le
-        // lien si l'utilisateur vide le champ). Couvre aussi la correction d'un
-        // nom déjà rattaché — sans ce recalcul, `species_id` resterait sur
-        // l'ANCIENNE espèce et l'herbier afficherait la mauvaise.
-        const trimmed = dto.species.trim();
-        flower.speciesId = trimmed ? await this.resolveSpeciesId(trimmed) : null;
-        flower.speciesRef = null;
-      }
       if (dto.tags !== undefined) flower.tags = dto.tags;
     }
     const saved = await this.flowers.save(flower);
-    // Les deux branches ci-dessus ont pu changer `speciesId` : dans les deux cas
-    // la relation doit être relue pour que la réponse porte l'espèce résolue.
-    if (!isE2ee && (dto.speciesId !== undefined || dto.species !== undefined)) {
-      const reloaded = await this.flowers.findOne({
-        where: { id: saved.id, ownerId },
-        relations: { speciesRef: true },
-      });
-      return this.toResponse(reloaded ?? saved, ownerId);
-    }
     return this.toResponse(saved, ownerId);
   }
 
@@ -647,14 +583,6 @@ export class FlowersService {
       feedIncludeGps: flower.feedIncludeGps ?? true,
       needsIdentification: flower.needsIdentification ?? false,
       species: flower.species ?? null,
-      speciesId: flower.speciesId ?? null,
-      speciesRef: flower.speciesRef
-        ? {
-            id: flower.speciesRef.id,
-            scientificName: flower.speciesRef.scientificName,
-            commonName: flower.speciesRef.commonName,
-          }
-        : null,
       tags: flower.tags ?? [],
       photos: photoResponses,
       likeCount,

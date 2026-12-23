@@ -7,11 +7,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.florapin.app.data.FlowerEntity
 import com.florapin.app.data.FlowerRepository
-import com.florapin.app.network.NetworkModule
-import com.florapin.app.network.api.SpeciesApi
-import com.florapin.app.network.auth.EncryptedTokenStore
-import com.florapin.app.network.dto.SpeciesDto
-import com.florapin.app.ui.components.networkErrorMessage
+import com.florapin.app.species.LocalSpecies
+import com.florapin.app.species.LocalSpeciesCatalog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,33 +18,34 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** État de l'écran fiche Espèce (NODE-151). */
+/** État de l'écran fiche Espèce (100 % local, catalogue TAXREF v18). */
 data class SpeciesDetailUiState(
     val loading: Boolean = true,
-    val species: SpeciesDto? = null,
+    val species: LocalSpecies? = null,
     val flowers: List<FlowerEntity> = emptyList(),
     val error: String? = null,
 )
 
 /**
- * Fiche d'une espèce : charge la fiche distante (GET /species/{id}) et observe
- * localement « mes fleurs de cette espèce » (par species_id ou nom scientifique).
+ * Fiche d'une espèce : résout l'espèce depuis le catalogue local embarqué et
+ * observe localement « mes fleurs de cette espèce » (par species_id ou nom).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpeciesDetailViewModel(
     application: Application,
-    private val api: SpeciesApi,
     private val speciesId: String,
+    private val loadCatalog: () -> LocalSpeciesCatalog,
 ) : AndroidViewModel(application) {
 
     private val repository = FlowerRepository.from(application)
-    private val species = MutableStateFlow<SpeciesDto?>(null)
+    private val species = MutableStateFlow<LocalSpecies?>(null)
     private val error = MutableStateFlow<String?>(null)
 
     val state: StateFlow<SpeciesDetailUiState> = species
         .flatMapLatest { sp ->
-            repository.observeBySpecies(speciesId, sp?.scientificName)
+            repository.observeBySpecies(speciesId, sp?.scientificName ?: speciesId)
                 .combine(error) { flowers, err ->
                     SpeciesDetailUiState(
                         loading = sp == null && err == null,
@@ -69,25 +68,30 @@ class SpeciesDetailViewModel(
     fun load() {
         error.value = null
         viewModelScope.launch {
-            try {
-                species.value = api.get(speciesId)
-            } catch (e: Exception) {
-                error.value = networkErrorMessage(e)
+            val found = withContext(Dispatchers.IO) {
+                runCatching { loadCatalog().findByName(speciesId) }.getOrNull()
+            }
+            if (found != null) {
+                species.value = found
+            } else {
+                error.value = "Espèce introuvable dans le catalogue local."
             }
         }
     }
 
     companion object {
-        fun factory(context: Context, speciesId: String): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
+        fun factory(context: Context, speciesId: String): ViewModelProvider.Factory {
+            val app = context.applicationContext as Application
+            return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : androidx.lifecycle.ViewModel> create(
                     modelClass: Class<T>,
-                ): T {
-                    val app = context.applicationContext as Application
-                    val apis = NetworkModule.createAuthenticated(EncryptedTokenStore(app))
-                    return SpeciesDetailViewModel(app, apis.species, speciesId) as T
-                }
+                ): T = SpeciesDetailViewModel(app, speciesId) {
+                    LocalSpeciesCatalog.loadFromProvider {
+                        app.assets.open(LocalSpeciesCatalog.ASSET_FILE_NAME)
+                    }
+                } as T
             }
+        }
     }
 }

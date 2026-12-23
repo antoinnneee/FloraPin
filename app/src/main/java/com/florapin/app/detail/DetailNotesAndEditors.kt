@@ -37,7 +37,8 @@ import com.florapin.app.data.FlowerEntity
 import com.florapin.app.geo.PlaceNameResolver
 import com.florapin.app.location.GeoPoint
 import com.florapin.app.location.LocationProvider
-import com.florapin.app.network.dto.SpeciesDto
+import com.florapin.app.species.LocalSpecies
+import com.florapin.app.species.LocalSpeciesMatch
 import com.florapin.app.ui.components.BotanicalIcon
 import com.florapin.app.ui.components.rememberSingleLineKeyboardActions
 import com.florapin.app.ui.components.singleLineKeyboardOptions
@@ -209,12 +210,12 @@ private fun NoteEditorDialog(
 internal fun SpeciesEditorDialog(
     flower: FlowerEntity,
     speciesPicker: SpeciesPickerViewModel,
-    onSave: (String, SpeciesDto?) -> Unit,
+    onSave: (String, LocalSpecies?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val initialSpecies = flower.species.orEmpty()
     var species by remember(flower.id, initialSpecies) { mutableStateOf(initialSpecies) }
-    var selected by remember(flower.id, initialSpecies) { mutableStateOf<SpeciesDto?>(null) }
+    var selected by remember(flower.id, initialSpecies) { mutableStateOf<LocalSpecies?>(null) }
     val suggestions by speciesPicker.suggestions.collectAsStateWithLifecycle()
     val changed = species != initialSpecies || selected != null
 
@@ -266,12 +267,17 @@ internal fun SpeciesEditorDialog(
     )
 }
 
-/** Liste déroulante des suggestions d'espèces (référentiel). */
+/** Liste déroulante des suggestions d'espèces (catalogue local TAXREF v18). */
 @Composable
-private fun SpeciesSuggestions(suggestions: List<SpeciesDto>, onPick: (SpeciesDto) -> Unit) {
+private fun SpeciesSuggestions(suggestions: List<LocalSpeciesMatch>, onPick: (LocalSpecies) -> Unit) {
     Surface(tonalElevation = 2.dp, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
         Column {
-            suggestions.forEachIndexed { index, species ->
+            suggestions.forEachIndexed { index, match ->
+                val species = match.species
+                val subtitle = listOfNotNull(
+                    species.commonName.takeIf { it.isNotBlank() },
+                    species.family.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
                 if (index > 0) HorizontalDivider()
                 Column(
                     modifier = Modifier
@@ -280,7 +286,16 @@ private fun SpeciesSuggestions(suggestions: List<SpeciesDto>, onPick: (SpeciesDt
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(text = "${species.emoji ?: "🌸"} ${species.scientificName}", style = MaterialTheme.typography.bodyLarge)
-                    Text(text = "${species.commonName} · ${species.family}", style = MaterialTheme.typography.bodySmall)
+                    if (subtitle.isNotBlank()) {
+                        Text(text = subtitle, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (!match.matchedAlias.isNullOrBlank()) {
+                        Text(
+                            text = "Aussi appelé : ${match.matchedAlias}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

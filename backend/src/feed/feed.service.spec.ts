@@ -22,8 +22,6 @@ function flower(
     feedIncludeGps: true,
     needsIdentification: false,
     species: null,
-    speciesId: null,
-    speciesRef: null,
     tags: [],
     photos: [],
     likeCount: 0,

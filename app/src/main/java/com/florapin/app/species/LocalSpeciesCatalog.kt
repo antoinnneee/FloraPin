@@ -1,5 +1,6 @@
 package com.florapin.app.species
 
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -32,7 +33,9 @@ data class LocalSpeciesMatch(
  * Catalogue botanique hors ligne (34 490 espèces acceptées, France + outre-mer,
  * noms français et langues locales/régionales).
  *
- * Chargement paresseux depuis le fichier compressé `taxref-plants-v18.tsv.gz`.
+ * Chargement paresseux depuis l'asset `taxref-plants-v18.tsv` (non `.gz` pour
+ * éviter le renommage/décompression automatique par `aapt2` sur Android ; le
+ * ZIP de l'APK/JAR le compresse déjà à ~0,52 Mo).
  * Aucun appel réseau : la recherche reste instantanée, fonctionne hors ligne et
  * ne révèle jamais au serveur ce que l'utilisateur saisit.
  */
@@ -133,7 +136,7 @@ class LocalSpeciesCatalog private constructor(
     }
 
     companion object {
-        const val ASSET_FILE_NAME = "taxref-plants-v18.tsv.gz"
+        const val ASSET_FILE_NAME = "taxref-plants-v18.tsv"
         const val MIN_QUERY_LENGTH = 2
         const val DEFAULT_LIMIT = 8
 
@@ -157,21 +160,37 @@ class LocalSpeciesCatalog private constructor(
 
         /**
          * Charge (une seule fois par processus) le catalogue à partir du flux
-         * gzip fourni par l'hôte (Android `assets.open` ou JVM `getResourceAsStream`).
+         * fourni par l'hôte (Android `assets.open` ou JVM `getResourceAsStream`).
          */
         fun loadFromProvider(openStream: () -> InputStream): LocalSpeciesCatalog {
             cached?.let { return it }
             return synchronized(this) {
-                cached ?: openStream().use { parseGzip(it) }.also { cached = it }
+                cached ?: openStream().use { parseStream(it) }.also { cached = it }
+            }
+        }
+
+        /**
+         * Parse un flux généré par `scripts/generate-taxref-species.py`, qu'il
+         * soit en clair (`.tsv`) ou compressé gzip (détection des octets `1F 8B`).
+         */
+        fun parseStream(input: InputStream): LocalSpeciesCatalog {
+            val buffered = if (input.markSupported()) input else BufferedInputStream(input, 8 * 1024)
+            buffered.mark(2)
+            val b1 = buffered.read()
+            val b2 = buffered.read()
+            buffered.reset()
+            val dataStream: InputStream = if (b1 == 0x1F && b2 == 0x8B) {
+                GZIPInputStream(buffered)
+            } else {
+                buffered
+            }
+            dataStream.use { stream ->
+                return parseReader(BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 32 * 1024))
             }
         }
 
         /** Parse un flux `.tsv.gz` généré par `scripts/generate-taxref-species.py`. */
-        fun parseGzip(input: InputStream): LocalSpeciesCatalog {
-            GZIPInputStream(input).use { gz ->
-                return parseReader(BufferedReader(InputStreamReader(gz, Charsets.UTF_8), 32 * 1024))
-            }
-        }
+        fun parseGzip(input: InputStream): LocalSpeciesCatalog = parseStream(input)
 
         internal fun parseReader(reader: BufferedReader): LocalSpeciesCatalog {
             var families: List<String> = emptyList()

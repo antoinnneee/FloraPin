@@ -87,7 +87,7 @@ val generateConfigProperties by tasks.registering {
 }
 
 val copyTaxrefSpeciesAsset by tasks.registering(Copy::class) {
-    from("../app/src/main/assets/taxref-plants-v18.tsv.gz")
+    from("../app/src/main/assets/taxref-plants-v18.tsv")
     into(layout.buildDirectory.dir("generated/florapinSpecies"))
 }
 

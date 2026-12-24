@@ -29,6 +29,7 @@ Ce que l'application vous apporte de nouveau, version après version — sans ja
 - Le visionneur de photo plein écran permet désormais de masquer les contrôles d’un simple appui pour admirer la photo sans distraction, d’afficher les commentaires et les infos dans un panneau en bas tout en gardant la photo visible, de télécharger ou partager une photo directement vers une autre application, et de supprimer une seule photo d’un groupe avec possibilité d’annuler.
 
 ### Réparé
+- L’autocomplétion des noms d’espèces fonctionne désormais bien sur Android (y compris hors ligne) et la liste de suggestions reste défilable au-dessus du clavier.
 - Lorsque vous retirez ou changez l’espèce d’une fleur depuis un autre appareil, la modification est désormais correctement répercutée sur Android.
 - Dans la galerie, l’indicateur de récupération des photos reste affiché lorsqu’une synchronisation reprend après une coupure partielle, et le glisser-pour-actualiser attend désormais la fin de la synchronisation.
 - Les photos indisponibles ne laissent plus de carte blanche. Si une fiche semble en double, vous pouvez la vérifier avant de la supprimer.

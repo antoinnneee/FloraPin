@@ -36,7 +36,7 @@ docker compose up -d --build
   `MINIO_CONSOLE_HOST_PORT` (5432/9000/9001) publiés sur l'hôte **en dev seulement**.
 - Le schéma SQL (`backend/db/schema.sql`) est appliqué **au premier démarrage**
   d'une base vide (volume `db-data`). Le catalogue d'espèces est embarqué côté
-  client (Android et Desktop) via `taxref-plants-v18.tsv.gz`.
+  client (Android et Desktop) via `taxref-plants-v18.tsv`.
 
 ## Déploiement automatisé (`deploy.sh`)
 

@@ -1,7 +1,11 @@
 package com.florapin.app.species
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -9,14 +13,35 @@ import org.junit.Test
 
 class LocalSpeciesCatalogTest {
 
-    private fun loadBundledCatalog(): LocalSpeciesCatalog {
+    private fun bundledAssetFile(): File {
         val candidates = listOf(
             File("src/main/assets/${LocalSpeciesCatalog.ASSET_FILE_NAME}"),
             File("app/src/main/assets/${LocalSpeciesCatalog.ASSET_FILE_NAME}"),
         )
-        val file = candidates.firstOrNull { it.exists() }
+        return candidates.firstOrNull { it.exists() }
             ?: error("Asset TAXREF introuvable : ${candidates.map { it.absolutePath }}")
-        return file.inputStream().use { LocalSpeciesCatalog.parseGzip(it) }
+    }
+
+    private fun loadBundledCatalog(): LocalSpeciesCatalog =
+        bundledAssetFile().inputStream().use { LocalSpeciesCatalog.parseStream(it) }
+
+    @Test
+    fun bundledAssetAvoidsGzSuffixStrippedByAapt2() {
+        assertFalse(
+            "aapt2 renomme/décompresse les assets .gz ; garder une extension brute",
+            LocalSpeciesCatalog.ASSET_FILE_NAME.endsWith(".gz"),
+        )
+        assertTrue(bundledAssetFile().exists())
+    }
+
+    @Test
+    fun parseStreamSupportsGzipPayloadToo() {
+        val raw = "#TAXREF-PLANTS v18\n#f\tRosaceae\nRosa canina\tÉglantier\t0\t\t🌹\n".toByteArray(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(raw) }
+        val catalog = LocalSpeciesCatalog.parseStream(ByteArrayInputStream(out.toByteArray()))
+        assertEquals(1, catalog.size)
+        assertEquals("Rosa canina", catalog.search("eglantier").single().scientificName)
     }
 
     @Test

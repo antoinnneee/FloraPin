@@ -7,10 +7,10 @@ Téléchargement : https://geonature.fr/data/inpn/taxonomie/TAXREF_v18_2025.zip
 Usage :
     python scripts/generate-taxref-species.py <chemin/vers/TAXREF_v18_2025.zip> [sortie.tsv.gz]
 
-Format de sortie (UTF-8, gzip niveau 9, sans dépendance externe) :
+Format de sortie (UTF-8, sans dépendance externe ; gzip auto si suffixe `.gz`) :
   Ligne 1 : `#TAXREF-PLANTS v18`
   Ligne 2 : `#f\t<Famille0>\t<Famille1>\t...`
-  Lignes suivantes : `<scientific_name>\t<common_name>\t<family_idx>\t<alias1|alias2|...>`
+  Lignes suivantes : `<scientific_name>\t<common_name>\t<family_idx>\t<alias1|alias2|...>\t<emoji>`
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import zipfile
 csv.field_size_limit(10_000_000)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_OUT = REPO_ROOT / "app" / "src" / "main" / "assets" / "taxref-plants-v18.tsv.gz"
+DEFAULT_OUT = REPO_ROOT / "app" / "src" / "main" / "assets" / "taxref-plants-v18.tsv"
 SEED_SQL = REPO_ROOT / "backend" / "db" / "seed-species.sql"
 
 
@@ -115,7 +115,10 @@ def generate(zip_path: pathlib.Path, out_path: pathlib.Path) -> None:
 
     raw_bytes = buf.getvalue().encode("utf-8")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(gzip.compress(raw_bytes, compresslevel=9, mtime=0))
+    if out_path.suffix == ".gz":
+        out_path.write_bytes(gzip.compress(raw_bytes, compresslevel=9, mtime=0))
+    else:
+        out_path.write_bytes(raw_bytes)
 
     print(f"Espèces écrites : {len(rows):,}")
     print(f"Familles uniques : {len(families):,}")
@@ -123,7 +126,7 @@ def generate(zip_path: pathlib.Path, out_path: pathlib.Path) -> None:
     print(f"Alias locaux/régionaux : {sum(len(r[3]) for r in rows):,}")
     print(f"Emojis repris du seed : {sum(1 for r in rows if r[4]):,}")
     print(f"Taille brute : {len(raw_bytes) / 1024 / 1024:.2f} Mo")
-    print(f"Taille gzip : {out_path.stat().st_size / 1024 / 1024:.2f} Mo ({out_path.stat().st_size:,} octets)")
+    print(f"Taille écrite : {out_path.stat().st_size / 1024 / 1024:.2f} Mo ({out_path.stat().st_size:,} octets)")
     print(f"Sortie : {out_path}")
 
 

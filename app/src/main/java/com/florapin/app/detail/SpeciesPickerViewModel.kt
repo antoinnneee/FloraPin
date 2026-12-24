@@ -1,6 +1,7 @@
 package com.florapin.app.detail
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.stateIn
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class SpeciesPickerViewModel(
     private val searchDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onLoadError: (Throwable) -> Unit = {},
     private val loadCatalog: () -> LocalSpeciesCatalog,
 ) : ViewModel() {
 
@@ -45,6 +47,7 @@ class SpeciesPickerViewModel(
                 } else {
                     emit(
                         runCatching { loadCatalog().searchMatches(term, SUGGESTION_LIMIT) }
+                            .onFailure(onLoadError)
                             .getOrDefault(emptyList()),
                     )
                 }
@@ -67,6 +70,7 @@ class SpeciesPickerViewModel(
     }
 
     companion object {
+        private const val TAG = "SpeciesPicker"
         private const val SUGGESTION_LIMIT = 8
 
         fun factory(context: Context): ViewModelProvider.Factory {
@@ -74,7 +78,11 @@ class SpeciesPickerViewModel(
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    SpeciesPickerViewModel {
+                    SpeciesPickerViewModel(
+                        onLoadError = { err ->
+                            Log.w(TAG, "Échec du chargement ou de la recherche TAXREF", err)
+                        },
+                    ) {
                         LocalSpeciesCatalog.loadFromProvider {
                             appContext.assets.open(LocalSpeciesCatalog.ASSET_FILE_NAME)
                         }
